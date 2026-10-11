@@ -26,6 +26,12 @@ Inspector visibility and splitters, theme and last folder are saved. Per-preview
 display settings and export choices are preserved within the applicable
 document/session, not as a saved project.
 
+Each launch starts in a normal window at the saved normal size and position,
+even if the previous session closed maximized or minimized. Opening another image
+in the same session keeps the current window state. On Windows, double-clicking
+the title bar or clicking the maximize/restore button switches between normal and
+maximized windows; the restored window can be resized from its edges and corners.
+
 The Inspector selection identifies the object being inspected. An eye icon at
 the right marks the current preview independently; a paired-eye icon marks both
 sources of an anaglyph. Monochrome object icons distinguish files, Parts, layers,
@@ -73,7 +79,8 @@ dimensions remain unchanged by preview resolution levels or projections.
 
 Minimal view shows the image and a compact footer. Drag moves the window; wheel
 scales image and window together, capped to the available screen. Returning to the
-workspace restores its view position. Reset also returns minimal view to 100%,
+workspace restores its window geometry and normal/maximized state, as well as its
+view position. Reset also returns minimal view to 100%,
 capped to fit. The footer prioritizes pixel values at narrow widths; hover to see
 full text. Projection, depth, resolution and anomaly controls remain linked to the
 active preview. Small resolution levels reserve footer space without stretching pixels.
@@ -120,9 +127,9 @@ maximum from Clamp.
 
 Preview number fields keep their compact width when editing and have up/down
 arrows for fine adjustments. Toolbar scientific fields
-show six significant digits at rest and full precision while editing; hover
-for the exact value. Merely focusing or leaving a field preserves its stored
-value. Long values scroll inside the editor. Footer readouts use fixed
+show six significant digits at rest and full precision while editing. Number
+fields do not show hover tooltips. Merely focusing or leaving a field preserves
+its stored value. Long values scroll inside the editor. Footer readouts use fixed
 columns: RGB values are red, green and blue, and finite values above 1 are bold.
 Hover for full precision and source-channel details; narrow windows clip the
 readout without wrapping it.

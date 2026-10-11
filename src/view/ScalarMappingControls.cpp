@@ -91,8 +91,6 @@ ScalarMappingControls::ScalarMappingControls(
     m_rangeSlider->setAccessibleName(tr("Mapping Range"));
     m_minimum->setAccessibleName(tr("Mapping Minimum"));
     m_maximum->setAccessibleName(tr("Mapping Maximum"));
-    m_minimum->setToolTip(tr("Mapping Minimum"));
-    m_maximum->setToolTip(tr("Mapping Maximum"));
     m_minimum->setToolbarCompact(true);
     m_maximum->setToolbarCompact(true);
     m_maximum->setValue(1.);

@@ -3,11 +3,9 @@
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
 #include <QFocusEvent>
-#include <QHelpEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QSignalBlocker>
-#include <QToolTip>
 #include <QVariant>
 #include <cmath>
 #include <limits>
@@ -108,18 +106,6 @@ class ScientificDoubleSpinBox: public QDoubleSpinBox
             m_textEdited = false;
             refreshDisplay();
         }
-    }
-
-    bool event(QEvent* event) override
-    {
-        if (m_toolbarCompact && event->type() == QEvent::ToolTip) {
-            auto* help = static_cast<QHelpEvent*>(event);
-            const QString exact = locale().toString(value(), 'g', std::numeric_limits<double>::max_digits10);
-            QToolTip::showText(help->globalPos(), toolTip().isEmpty()
-              ? exact : toolTip() + "\n" + exact, this);
-            return true;
-        }
-        return QDoubleSpinBox::event(event);
     }
 
   private:

@@ -391,7 +391,7 @@ void RGBFramebufferWidget::configureToneParam(
     controls.button->setAccessibleName(tr("Reset %1").arg(name));
     controls.slider->setAccessibleName(name);
     controls.spinBox->setAccessibleName(name);
-    controls.spinBox->setToolTip(name);
+    controls.spinBox->setAccessibleDescription(QString());
 
     controls.slider->blockSignals(true);
     controls.spinBox->blockSignals(true);
@@ -496,8 +496,8 @@ void RGBFramebufferWidget::updateToneClampBounds()
     const QString explanation = tr("Clamp white point: limited to the maximum finite display-linear RGB value (%1).\n"
                                    "Excludes alpha, NaN and Inf. Source Max can differ after color conversion or Deep composition.")
       .arg(QString::number(upper, 'g', 17));
-    ui->sbToneParam0->setToolTip(explanation);
-    ui->sbToneParam1->setToolTip(explanation);
+    ui->sbToneParam0->setAccessibleDescription(explanation);
+    ui->sbToneParam1->setAccessibleDescription(explanation);
     ui->toneParamButton1->setToolTip(tr("Max\nClick to reset to %1.").arg(QString::number(m_toneParamDefaults[1], 'g', 17)));
     setToneClampRange(ui->sbToneParam0->value(), ui->sbToneParam1->value());
 }

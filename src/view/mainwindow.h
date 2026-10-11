@@ -94,7 +94,6 @@ class MainWindow: public QMainWindow
     void on_action_CopyImageFullResolution_triggered();
 
   protected:
-    bool event(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
@@ -175,15 +174,11 @@ class MainWindow: public QMainWindow
     void updateMinimalSummary();
     void resetMinimalParameters();
     void adjustMinimalParameter(double steps);
-    QRect minimalScreenGeometry(const QPoint& center) const;
+    QRect availableScreenGeometry(const QPoint& center) const;
 #ifdef _WIN32
     friend class WindowsWindowFrameFilter;
-    void applyWindowsWindowStyle();
-    void queueWindowsWindowStyle();
     int windowsResizeHitTest(const QPoint& nativeGlobalPos) const;
     std::unique_ptr<WindowsWindowFrameFilter> m_windowsWindowFrameFilter;
-    bool m_windowsWindowStylePending = false;
-    bool m_applyingWindowsWindowStyle = false;
 #endif
     bool isTitleBarDragArea(const QPoint& pos) const;
 

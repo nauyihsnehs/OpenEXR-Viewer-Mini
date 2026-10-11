@@ -281,7 +281,7 @@ void SaveImageDialog::setupOptions()
     }
     form->addRow(tr("Width"), m_projectionWidth);
     form->addRow(tr("Height"), m_projectionHeight);
-    m_projectionWidth->setToolTip(tr("Cube: width is the face edge; the strip is six faces high."));
+    m_projectionWidth->setAccessibleDescription(tr("Cube: width is the face edge; the strip is six faces high."));
     m_yaw = new QDoubleSpinBox(m_projectionPanel);
     m_pitch = new QDoubleSpinBox(m_projectionPanel);
     m_fov = new QDoubleSpinBox(m_projectionPanel);
@@ -293,9 +293,9 @@ void SaveImageDialog::setupOptions()
     form->addRow(tr("Yaw"), m_yaw);
     form->addRow(tr("Pitch"), m_pitch);
     form->addRow(tr("FOV"), m_fov);
-    m_yaw->setToolTip(tr("Yaw: 0° faces +Z."));
-    m_pitch->setToolTip(tr("Pitch: +Y is up."));
-    m_fov->setToolTip(tr("Horizontal field of view"));
+    m_yaw->setAccessibleDescription(tr("Yaw: 0° faces +Z."));
+    m_pitch->setAccessibleDescription(tr("Pitch: +Y is up."));
+    m_fov->setAccessibleDescription(tr("Horizontal field of view"));
     auto* note = new QLabel(tr("Selected level only. EXR: linear. PNG/JPEG: display colors."), m_projectionPanel);
     note->setToolTip(tr("EXR stores linear values in one scanline part. PNG/JPEG uses the current display parameters. Only the selected resolution level is exported."));
     note->setWordWrap(true); form->addRow(note);

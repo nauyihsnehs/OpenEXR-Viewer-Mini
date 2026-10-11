@@ -312,10 +312,6 @@ class WindowsWindowFrameFilter : public QAbstractNativeEventFilter
         const HWND hwnd = reinterpret_cast<HWND>(m_window->internalWinId());
         if (!hwnd || GetAncestor(msg->hwnd, GA_ROOT) != hwnd) return false;
 
-        if (msg->hwnd == hwnd && msg->message == WM_STYLECHANGED
-            && msg->wParam == static_cast<WPARAM>(GWL_STYLE))
-            m_window->queueWindowsWindowStyle();
-
         if (msg->message == WM_NCHITTEST && msg->hwnd != hwnd) {
             const QPoint point(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam));
             if (m_window->windowsResizeHitTest(point) != HTCLIENT) {
@@ -452,12 +448,22 @@ MainWindow::MainWindow(QWidget* parent)
     installEmptyOpenEventFilters();
     updateFileTabPresentation();
 
-    readSettings();
 #ifdef _WIN32
+    const QRect initialGeometry = geometry();
     m_windowsWindowFrameFilter.reset(new WindowsWindowFrameFilter(this));
     qApp->installNativeEventFilter(m_windowsWindowFrameFilter.get());
-    applyWindowsWindowStyle();
+    // Window creation initially uses the system frame. Recalculate the client
+    // area once the HWND can deliver WM_NCCALCSIZE to our nativeEvent handler.
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (hwnd) {
+        SetWindowPos(
+          hwnd, nullptr, 0, 0, 0, 0,
+          SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER
+            | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+    }
+    setGeometry(initialGeometry);
 #endif
+    readSettings();
     updateWindowFrame();
 }
 
@@ -543,7 +549,17 @@ void MainWindow::setupWorkspace()
 
 void MainWindow::setupTitleBar()
 {
+#ifdef _WIN32
+    // Keep Qt on the native maximize/restore path. WM_NCCALCSIZE hides the
+    // system frame while the standard window flags retain native resizing.
+    setWindowFlags(
+      (windowFlags() & ~Qt::WindowFlags(Qt::FramelessWindowHint))
+      | Qt::WindowTitleHint | Qt::WindowSystemMenuHint
+      | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint
+      | Qt::WindowCloseButtonHint);
+#else
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
+#endif
 
     m_titleBar = new QWidget(this);
     m_titleBar->setObjectName("customTitleBar");
@@ -845,48 +861,6 @@ void MainWindow::updateWindowFrame()
 
 
 #ifdef _WIN32
-void MainWindow::applyWindowsWindowStyle()
-{
-    if (m_minimalView || isMaximized() || isFullScreen() || isMinimized()
-        || m_applyingWindowsWindowStyle) return;
-    HWND hwnd = reinterpret_cast<HWND>(winId());
-    if (!hwnd) return;
-
-    const LONG_PTR oldStyle = GetWindowLongPtr(hwnd, GWL_STYLE);
-    const LONG_PTR style
-      = oldStyle | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU;
-
-    if (style == oldStyle) return;
-    const QScopedValueRollback<bool> applying(m_applyingWindowsWindowStyle, true);
-    SetLastError(ERROR_SUCCESS);
-    if (!SetWindowLongPtr(hwnd, GWL_STYLE, style)
-        && GetLastError() != ERROR_SUCCESS) return;
-
-    SetWindowPos(
-      hwnd,
-      nullptr,
-      0,
-      0,
-      0,
-      0,
-      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER
-        | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-}
-
-
-void MainWindow::queueWindowsWindowStyle()
-{
-    if (!m_windowsWindowFrameFilter || m_windowsWindowStylePending
-        || m_applyingWindowsWindowStyle) return;
-    m_windowsWindowStylePending = true;
-    QTimer::singleShot(0, this, [this] {
-        m_windowsWindowStylePending = false;
-        applyWindowsWindowStyle();
-        updateWindowFrame();
-    });
-}
-
-
 int MainWindow::windowsResizeHitTest(const QPoint& nativeGlobalPos) const
 {
     if (m_minimalView || !isVisible() || isMaximized() || isFullScreen()
@@ -1184,7 +1158,7 @@ void MainWindow::queueFileTab(
     addFileTab(fileWidget, title);
 }
 
-QRect MainWindow::minimalScreenGeometry(const QPoint& center) const
+QRect MainWindow::availableScreenGeometry(const QPoint& center) const
 {
     for (QScreen* screen : QGuiApplication::screens()) {
         if (screen->geometry().contains(center)) return screen->availableGeometry();
@@ -1310,6 +1284,7 @@ void MainWindow::leaveMinimalView()
     setMinimumSize(m_completeMinimumSize);
     setMaximumSize(m_completeMaximumSize);
     restoreGeometry(m_completeGeometry);
+    updateTitleBarButtons();
     updateWindowFrame();
     layout()->activate();
     if (m_completeView) {
@@ -1317,9 +1292,6 @@ void MainWindow::leaveMinimalView()
         m_completeView->setFocus(Qt::OtherFocusReason);
     }
     m_completeView.clear();
-#ifdef _WIN32
-    queueWindowsWindowStyle();
-#endif
     queueHdrAvailabilityProbe();
 }
 
@@ -1329,7 +1301,7 @@ void MainWindow::resizeMinimalView(double zoom)
         return;
     QScopedValueRollback<bool> resizing(m_resizingMinimalView, true);
     const QPoint center = frameGeometry().center();
-    const QRect available = minimalScreenGeometry(center);
+    const QRect available = availableScreenGeometry(center);
     const int footer = m_minimalPage->footerHeight();
     const QRectF canvas = PreviewImage::Geometry(*m_minimalModel).sceneWindow();
     const double imageWidth = canvas.width();
@@ -1568,15 +1540,6 @@ void MainWindow::closeEvent(QCloseEvent* event)
 }
 
 
-bool MainWindow::event(QEvent* event)
-{
-    const bool handled = QMainWindow::event(event);
-#ifdef _WIN32
-    if (event->type() == QEvent::WinIdChange) queueWindowsWindowStyle();
-#endif
-    return handled;
-}
-
 void MainWindow::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);
@@ -1584,9 +1547,6 @@ void MainWindow::changeEvent(QEvent* event)
         queueHdrAvailabilityProbe();
 
     if (event->type() == QEvent::WindowStateChange) {
-#ifdef _WIN32
-        queueWindowsWindowStyle();
-#endif
         if (m_minimalView && !m_switchingMinimalView && !isMinimized()) {
             if (isMaximized() || isFullScreen()) showNormal();
             resizeMinimalView(m_minimalPage->view()->viewState().zoom);
@@ -1614,9 +1574,6 @@ void MainWindow::moveEvent(QMoveEvent* event)
 void MainWindow::showEvent(QShowEvent* event)
 {
     QMainWindow::showEvent(event);
-#ifdef _WIN32
-    queueWindowsWindowStyle();
-#endif
     queueHdrAvailabilityProbe();
 }
 
@@ -1692,6 +1649,23 @@ bool MainWindow::nativeEvent(
     }
 
     if (msg->message == WM_NCCALCSIZE) {
+        // A native maximized window extends beyond the work area for its frame.
+        // Keep those margins outside our client area, using native state since
+        // Qt's WindowStateChange may not have arrived yet.
+        if (IsZoomed(msg->hwnd)) {
+            RECT* clientRect = msg->wParam
+                                 ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam)->rgrc[0]
+                                 : reinterpret_cast<RECT*>(msg->lParam);
+            MONITORINFO monitorInfo = {};
+            monitorInfo.cbSize = sizeof(monitorInfo);
+            const HMONITOR monitor = MonitorFromRect(clientRect, MONITOR_DEFAULTTONEAREST);
+            if (GetMonitorInfoW(monitor, &monitorInfo)) {
+                clientRect->left = qMax(clientRect->left, monitorInfo.rcWork.left);
+                clientRect->top = qMax(clientRect->top, monitorInfo.rcWork.top);
+                clientRect->right = qMin(clientRect->right, monitorInfo.rcWork.right);
+                clientRect->bottom = qMin(clientRect->bottom, monitorInfo.rcWork.bottom);
+            }
+        }
         *result = 0;
         return true;
     }
@@ -1811,7 +1785,13 @@ void MainWindow::readSettings()
       "OpenEXR Viewer");
 
     settings.beginGroup("MainWindow");
-    restoreGeometry(settings.value("geometry").toByteArray());
+    const QRect defaultGeometry = geometry();
+    const bool restored = restoreGeometry(settings.value("geometry").toByteArray());
+    QRect startupGeometry = restored ? normalGeometry() : defaultGeometry;
+    if (!startupGeometry.isValid()) startupGeometry = defaultGeometry;
+    // Capture the saved normal rectangle before clearing all special states;
+    // keep the window hidden until main() performs its first show().
+    setWindowState(Qt::WindowNoState);
     restoreState(settings.value("state").toByteArray());
 
     m_splitterImageState = settings.value("inspectorV1/splitterImage").toByteArray();
@@ -1828,6 +1808,20 @@ void MainWindow::readSettings()
     applyTheme(settings.value("theme", s_darkTheme).toString());
 
     settings.endGroup();
+
+    const QRect available = availableScreenGeometry(startupGeometry.center());
+    // An exact screen-sized client area can be classified as fullscreen by Qt.
+    const QSize maximumNormalSize(
+      qMax(1, available.width() - 2), qMax(1, available.height() - 2));
+    startupGeometry.setSize(startupGeometry.size().boundedTo(maximumNormalSize));
+    startupGeometry.moveLeft(qBound(
+      available.left(), startupGeometry.left(),
+      available.right() - startupGeometry.width() + 1));
+    startupGeometry.moveTop(qBound(
+      available.top(), startupGeometry.top(),
+      available.bottom() - startupGeometry.height() + 1));
+    setGeometry(startupGeometry);
+    updateTitleBarButtons();
 }
 
 
