@@ -46,10 +46,32 @@
 #include <utility>
 
 #ifdef _WIN32
+#    include <QDir>
+#    include <QFileInfo>
+
 #    define NOMINMAX
 #    include <windows.h>
 #    include <fcntl.h>
 #    include <io.h>
+
+static QString windowsInputPath(const QString& filename)
+{
+    const QString nativePath = QDir::toNativeSeparators(filename);
+    if (
+      nativePath.startsWith(QStringLiteral("\\\\?\\"))
+      || nativePath.startsWith(QStringLiteral("\\\\.\\")))
+        return nativePath;
+
+    const QString absolutePath = QDir::toNativeSeparators(
+      QDir::cleanPath(QFileInfo(filename).absoluteFilePath()));
+    if (absolutePath.size() < MAX_PATH) return nativePath;
+
+    // Extended paths require absolute names and backslashes.
+    // UNC paths (including WSL shares) also need the UNC namespace prefix.
+    if (absolutePath.startsWith(QStringLiteral("\\\\")))
+        return QStringLiteral("\\\\?\\UNC\\") + absolutePath.mid(2);
+    return QStringLiteral("\\\\?\\") + absolutePath;
+}
 #endif
 
 
@@ -100,9 +122,10 @@ std::shared_ptr<ExrInput> OpenEXRImage::prepareInput(const QString& filename, co
 {
     std::shared_ptr<QFile> file(new QFile(filename));
 #ifdef _WIN32
+    const QString nativePath = windowsInputPath(filename);
     // Permit render tools to atomically replace a file while its old snapshot is open.
     const HANDLE handle = CreateFileW(
-      reinterpret_cast<LPCWSTR>(filename.utf16()),
+      reinterpret_cast<LPCWSTR>(nativePath.utf16()),
       GENERIC_READ,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
       nullptr,
