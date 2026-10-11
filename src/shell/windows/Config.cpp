@@ -38,9 +38,22 @@ INT_PTR CALLBACK dialog(HWND window, UINT message, WPARAM wparam, LPARAM)
         switch (LOWORD(wparam)) {
         case IDCANCEL: EndDialog(window, 0); return TRUE;
         case IDC_REFRESH: refresh(window); return TRUE;
-        case IDC_DEFAULTS:
-            ShellExecuteW(window, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+        case IDC_DEFAULTS: {
+            ShellRegistration::enable(ShellRegistration::Icons);
+            refresh(window);
+            const auto settings = ShellExecuteW(window, L"open",
+                L"ms-settings:defaultapps?registeredAppUser=OpenEXR%20Viewer%20Mini",
+                nullptr, nullptr, SW_SHOWNORMAL);
+            if (reinterpret_cast<INT_PTR>(settings) > 32) return TRUE;
+            const auto fallback = ShellExecuteW(window, L"open", L"ms-settings:defaultapps",
+                nullptr, nullptr, SW_SHOWNORMAL);
+            if (reinterpret_cast<INT_PTR>(fallback) <= 32)
+                throw std::runtime_error(
+                    "EXR/HDR file associations are registered, but Windows Default apps Settings could not be opened. "
+                    "Open Settings > Apps > Default apps and choose OpenEXR Viewer Mini for .exr and .hdr, "
+                    "or use Undo all to remove the registration.");
             return TRUE;
+        }
         case IDC_UNDO:
             ShellRegistration::disable(ShellRegistration::All);
             refresh(window);

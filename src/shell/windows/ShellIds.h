@@ -11,5 +11,6 @@ static const wchar_t PreviewClsid[] = L"{C59DAB34-42C5-490C-9826-68C576139E5B}";
 static const wchar_t ThumbnailSlot[] = L"{E357FCCD-A995-4576-B01F-234630154E96}";
 static const wchar_t PreviewSlot[] = L"{8895B1C6-B41F-4C1C-A562-0D564250836F}";
 static const wchar_t ProgId[] = L"OpenEXRViewerMini.EXR";
+static const wchar_t HdrProgId[] = L"OpenEXRViewerMini.HDR";
 static const wchar_t DllName[] = L"openexr-shell.dll";
 }

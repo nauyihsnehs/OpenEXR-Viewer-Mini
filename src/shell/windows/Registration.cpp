@@ -89,16 +89,23 @@ std::vector<Spec> specs(const std::wstring& folder)
     const auto add = [&](unsigned feature, const std::wstring& key, const std::wstring& name, const std::wstring& text) {
         result.push_back({feature, key, name, stringValue(text)});
     };
+    // Keep existing EXR values unchanged: old journals validate the exact data.
     const std::wstring prog = Classes + ShellIds::ProgId;
     add(Icons, prog, L"", L"OpenEXR image");
     add(Icons, prog + L"\\DefaultIcon", L"", L"\"" + folder + L"\\openexr-viewer.exe\",0");
     add(Icons, prog + L"\\shell\\open\\command", L"", L"\"" + folder + L"\\openexr-viewer.exe\" \"%1\"");
     Value none; none.exists = true;
     result.push_back({Icons, Classes + L".exr\\OpenWithProgids", ShellIds::ProgId, none});
+    const std::wstring hdrProg = Classes + ShellIds::HdrProgId;
+    add(Icons, hdrProg, L"", L"Radiance HDR image");
+    add(Icons, hdrProg + L"\\DefaultIcon", L"", L"\"" + folder + L"\\openexr-viewer.exe\",0");
+    add(Icons, hdrProg + L"\\shell\\open\\command", L"", L"\"" + folder + L"\\openexr-viewer.exe\" \"%1\"");
+    result.push_back({Icons, Classes + L".hdr\\OpenWithProgids", ShellIds::HdrProgId, none});
     const std::wstring capabilities = L"Software\\OpenEXRViewerMini\\Capabilities";
     add(Icons, capabilities, L"ApplicationName", L"OpenEXR Viewer Mini");
     add(Icons, capabilities, L"ApplicationDescription", L"View OpenEXR images and metadata");
     add(Icons, capabilities + L"\\FileAssociations", L".exr", ShellIds::ProgId);
+    add(Icons, capabilities + L"\\FileAssociations", L".hdr", ShellIds::HdrProgId);
     add(Icons, L"Software\\RegisteredApplications", L"OpenEXR Viewer Mini", capabilities);
     for (unsigned feature : {unsigned(Thumbnails), unsigned(Preview)}) {
         const wchar_t* clsid = feature == Thumbnails ? ShellIds::ThumbnailClsid : ShellIds::PreviewClsid;
@@ -364,9 +371,11 @@ void conflicts(unsigned features, const std::wstring& folder)
             throw std::runtime_error("Another EXR handler owns the shared association. It will not be overwritten.");
     }
     if (features & ShellRegistration::Icons) {
-        const auto command = asString(read(HKEY_CLASSES_ROOT, std::wstring(ShellIds::ProgId) + L"\\shell\\open\\command", L""));
-        if (!command.empty() && !equalText(command, L"\"" + folder + L"\\openexr-viewer.exe\" \"%1\""))
-            throw std::runtime_error("File association belongs to another viewer location. Undo it there first.");
+        for (const auto* progId : {ShellIds::ProgId, ShellIds::HdrProgId}) {
+            const auto command = asString(read(HKEY_CLASSES_ROOT, std::wstring(progId) + L"\\shell\\open\\command", L""));
+            if (!command.empty() && !equalText(command, L"\"" + folder + L"\\openexr-viewer.exe\" \"%1\""))
+                throw std::runtime_error("EXR/HDR file association belongs to another viewer location. Undo it there first.");
+        }
     }
 }
 void notify() { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); }
@@ -403,7 +412,7 @@ ShellRegistration::Status ShellRegistration::status()
         bool complete = true;
         for (const auto& spec : expected) if (spec.feature == feature && !(read(HKEY_CURRENT_USER, spec.key, spec.name) == spec.value)) complete = false;
         if (complete && (result.recorded & feature)) result.enabled |= feature;
-        const auto name = feature == Icons ? L"File association" : feature == Thumbnails ? L"Thumbnails" : L"Preview pane";
+        const auto name = feature == Icons ? L"File associations (EXR / HDR)" : feature == Thumbnails ? L"Thumbnails (EXR)" : L"Preview pane (EXR)";
         result.details += std::wstring(name) + L": " + (complete ? L"registered" : (result.recorded & feature) ? L"changed or incomplete; undo is available" : L"off") + L"\r\n";
         if (feature != Icons) {
             const auto effective = effectiveHandler(feature);
@@ -425,7 +434,7 @@ ShellRegistration::Status ShellRegistration::status()
         if (dwordSet(root, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", L"DisablePreviewHandlers"))
             result.details += L"Preview handlers are disabled by policy.\r\n";
     }
-    result.details += L"\r\nDefault app selection belongs to Windows Settings. Alt+P opens the preview pane.\r\nInternet-marked files may be blocked by Windows.\r\nUndo all integration before moving or deleting this folder.";
+    result.details += L"\r\nRegistration does not select the default app. Use Set default for EXR / HDR and confirm in Windows Settings.\r\nAlt+P opens the EXR preview pane. Internet-marked files may be blocked by Windows.\r\nUndo all integration before moving or deleting this folder.";
     return result;
 }
 

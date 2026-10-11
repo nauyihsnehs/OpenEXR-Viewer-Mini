@@ -11,11 +11,28 @@ Run `openexr-shell-config.exe` beside `openexr-viewer.exe` and `openexr-shell.dl
 or select **File > Windows integration...**. All options start off and apply only
 to the current Windows user:
 
-- **File icon and Open with registration** adds the viewer to the supported
-  applications for `.exr`. Select it as the default app in Windows Settings to
-  use its file icon. The manager never writes Windows' `UserChoice` entry.
-- **Explorer thumbnails** provides image thumbnails in Explorer views.
-- **Explorer preview pane** displays an image and basic information in Alt+P.
+- **File icons and Open with registration (EXR / HDR)** adds the viewer to the
+  supported applications for `.exr` and `.hdr`. Select it as the default app in
+  Windows Settings to use its file icon. The manager never writes Windows'
+  `UserChoice` entry.
+- **Explorer thumbnails (EXR)** provides `.exr` image thumbnails in Explorer views.
+- **Explorer preview pane (EXR, Alt+P)** displays an EXR image and basic information.
+
+**Set default for EXR / HDR...** registers both formats for the current user,
+refreshes the integration status, and opens Windows Default apps Settings. It
+does not apply thumbnail or preview checkbox selections. On supported Windows 11
+versions it opens the page for **OpenEXR Viewer Mini**; older versions may show
+the Default apps home page, where you can find the viewer or search for `.exr`
+and `.hdr`. Confirm the default for each extension in Windows Settings.
+Registration alone does not make the viewer the default app.
+
+If the app-specific settings launch fails, the manager tries the Default apps
+home page. If both launches fail, it reports the error and keeps the file
+associations registered; open Settings manually or use **Undo all** to remove
+them. A registration failure uses the normal rollback mechanism and does not
+launch Settings. An existing EXR-only rollback journal remains usable; click
+this button or enable `icons` again to add HDR registration. Thumbnails and
+preview handlers remain EXR-only.
 
 Apply enables checked features and undoes unchecked features that have rollback
 records. **Undo all** removes all recorded integration. Apply's disable and enable
@@ -65,6 +82,9 @@ explicitly invoked:
 ```
 
 `--enable` and `--disable` accept `icons`, `thumbnails`, `preview`, or `all`.
+`icons` covers file icons and Open with registration for both `.exr` and `.hdr`;
+it does not open Settings or select a default app. Disable, Undo all and
+`--prepare-uninstall` undo recorded associations for both formats.
 `--prepare-uninstall` undoes everything and then checks whether the viewer and DLL
 can be replaced. `--quiet` suppresses messages for installer use. With PowerShell,
 use `Start-Process -Wait -PassThru` when the exit code must be observed reliably
@@ -139,7 +159,14 @@ checklist as part of a static-only review.
    and whether files become renameable after unload.
 6. Registration: snapshot relevant HKCU values; enable each feature, repeat enable,
    disable individually, undo all and repeat undo. Compare data, types and key
-   existence. Confirm `UserChoice` and HKLM stay unchanged.
+   existence. Check EXR/HDR ProgIDs, icons, quoted open commands, Open with and
+   Capabilities mappings. Confirm registration leaves `UserChoice` and HKLM
+   unchanged. Upgrade an EXR-only journal, add HDR, and undo both formats. Use
+   **Set default for EXR / HDR...** with unapplied thumbnail/preview selections;
+   only file associations should change. Verify the app-specific Settings page,
+   fallback to the home page, and failure of both launches with registration
+   retained. Cancel Settings and confirm registration is not reported as a
+   completed default selection.
 7. Recovery: fail a later registry write/journal commit, interrupt enable, make
    the directory read-only, alter a registered value with another app, or activate
    a third-party handler. Retry undo without losing third-party changes.
@@ -153,5 +180,6 @@ checklist as part of a static-only review.
 References: [thumbnail providers](https://learn.microsoft.com/en-us/windows/win32/shell/building-thumbnail-providers),
 [preview handlers](https://learn.microsoft.com/en-us/windows/win32/shell/preview-handlers),
 [association priority](https://learn.microsoft.com/en-us/windows/win32/shell/app-registration),
+[Default apps Settings](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings),
 [OpenEXR previews](https://openexr.com/en/latest/ReadingAndWritingImageFiles.html#preview-images),
 [internet-file restrictions](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/file-explorer-automatically-disables-the-preview-feature-for-files-downloaded-from-the-internet).
