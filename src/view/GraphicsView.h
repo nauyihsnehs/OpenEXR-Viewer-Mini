@@ -35,12 +35,14 @@
 #include <QPointer>
 #include <memory>
 #include <model/framebuffer/FramebufferModel.h>
+#include <util/PreviewImage.h>
 
 class QGraphicsRectItem;
 class QLayout;
 class HdrRenderer;
 class HdrSurface;
 class QShowEvent;
+class CropControls;
 
 class GraphicsView: public QGraphicsView
 {
@@ -61,6 +63,14 @@ class GraphicsView: public QGraphicsView
     void setImageWindowMode();
     void applyImageWindowZoom(double zoom);
     void watchOutsideZoom(QWidget* area, QLayout* region = nullptr);
+    bool beginCropEditing();
+    void endCropEditing(bool restoreState = true);
+    void setCropCandidate(const QRect& crop);
+    void setCropControls(CropControls* controls);
+    int cropControlsHeightForWidth(int width) const;
+    QRect cropCandidate() const { return _cropCandidate; }
+    bool cropEditing() const { return _cropEditing; }
+    PreviewImage::Geometry previewGeometry() const;
 
   public slots:
     void setModel(const FramebufferModel* model);
@@ -83,6 +93,9 @@ class GraphicsView: public QGraphicsView
     void imageWindowZoomRequested(double zoom);
     void imageWindowMoveRequested(const QPoint& position);
     void hdrStatusChanged();
+    void cropEditingInvalidated();
+    void cropCandidateChanged(const QRect& crop);
+    void cropControlsSizeChanged();
 
   protected:
     bool eventFilter(QObject* object, QEvent* event) override;
@@ -108,6 +121,29 @@ class GraphicsView: public QGraphicsView
     void scrollContentsBy(int dx, int dy) override;
 
   private:
+    void drawPreviewOverlay(QPainter& painter, const QTransform& imageToViewport);
+    QRectF cropFrame(const QTransform& imageToViewport) const;
+    int cropPartAt(const QPointF& position) const;
+    void updateCropCursor(const QPointF& position);
+    void beginCropDrag(const QPointF& position);
+    void updateCropDrag(const QPointF& position);
+    void endCropDrag();
+    void centerCropCanvas();
+    void updateCropControlsGeometry();
+    QPointer<CropControls> _cropControls;
+    int _beforeCropMinimumWidth = 0;
+    bool _updatingCropControls = false;
+    bool _cropEditing = false;
+    bool _centeringCrop = false;
+    QRect _cropCandidate, _cropBounds;
+    int _cropDragPart = 0;
+    QPointF _cropDragStart;
+    QRect _cropDragInitial;
+    QTransform _cropDragViewportToImage;
+    ViewState _beforeCropState;
+    Qt::ScrollBarPolicy _beforeCropHorizontalPolicy = Qt::ScrollBarAsNeeded;
+    Qt::ScrollBarPolicy _beforeCropVerticalPolicy = Qt::ScrollBarAsNeeded;
+    Qt::Alignment _beforeCropAlignment;
     void updateCheckerboard();
     void updateViewport();
     bool imageContains(const QPoint& position) const;

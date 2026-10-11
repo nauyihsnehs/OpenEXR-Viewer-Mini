@@ -66,6 +66,9 @@
     <addaction name="menu_Mode"/>
     <addaction name="menu_Show"/>
     <addaction name="menu_Theme"/>
+    <addaction name="separator"/>
+    <addaction name="action_Crop"/>
+    <addaction name="action_ResetCrop"/>
    </widget>
    <addaction name="menu_File"/>
    <addaction name="menu_View"/>
@@ -77,6 +80,18 @@
    <property name="shortcut">
     <string>Ctrl+O</string>
    </property>
+  </action>
+  <action name="action_Crop">
+   <property name="enabled"><bool>false</bool></property>
+   <property name="checkable"><bool>true</bool></property>
+   <property name="text"><string>Crop</string></property>
+   <property name="shortcut"><string>C</string></property>
+   <property name="toolTip"><string>Drag the crop frame to move it, or its edges and corners to resize it. The image stays centered; use the wheel to zoom and the pixel controls for precision.</string></property>
+  </action>
+  <action name="action_ResetCrop">
+   <property name="enabled"><bool>false</bool></property>
+   <property name="text"><string>Reset Crop</string></property>
+   <property name="toolTip"><string>Restore the complete preview canvas for every layer and channel.</string></property>
   </action>
   <action name="action_Quit">
    <property name="text">

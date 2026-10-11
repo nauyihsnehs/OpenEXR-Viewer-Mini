@@ -524,6 +524,20 @@ void ImageFileWidget::refresh()
     prepareDocument(m_resolutionLevel, true);
 }
 
+void ImageFileWidget::setCropRect(const QRect& crop)
+{
+    if (isRefreshInProgress()) return;
+    const QRect next = crop.isEmpty() ? QRect() : crop;
+    if (m_cropRect == next) return;
+    m_cropRect = next;
+    for (auto* window : m_mdiArea->subWindowList()) {
+        auto* model = const_cast<FramebufferModel*>(framebufferModel(window));
+        if (model) model->setPreviewCrop(next);
+    }
+    if (m_pendingStereo) m_pendingStereo->model->setPreviewCrop(next);
+    emit cropChanged();
+}
+
 ResolutionLevel ImageFileWidget::requestedResolutionLevel() const
 {
     return m_refresh ? m_refresh->saved.level : m_resolutionLevel;
@@ -570,6 +584,7 @@ void ImageFileWidget::setResolutionLevel(ResolutionLevel level)
 
 void ImageFileWidget::prepareDocument(ResolutionLevel level, bool reopen, std::shared_ptr<ExrInput> input)
 {
+    emit previewGeometryAboutToChange();
     cancelInputOpen();
     for (auto* model : findChildren<FramebufferModel*>()) model->endProjectionInteraction();
     cancelStereoPreview();
@@ -671,6 +686,8 @@ void ImageFileWidget::commitRefresh()
         m_img = transaction->image.release();
         m_img->setParent(this);
     }
+    const bool levelChanged = m_resolutionLevel != transaction->saved.level;
+    if (levelChanged) m_cropRect = QRect();
     m_resolutionLevel = transaction->saved.level;
     m_resolutionLevels = transaction->levels;
     afterOpen(false);
@@ -690,6 +707,7 @@ void ImageFileWidget::commitRefresh()
     emit activeFramebufferChanged();
     emit refreshInProgressChanged(false);
     emit previewsReplaced();
+    if (levelChanged) emit cropChanged();
 }
 
 
@@ -716,6 +734,8 @@ void ImageFileWidget::commitResolutionLevel()
     setUpdatesEnabled(false);
     const QPointer<QWidget> focus = QApplication::focusWidget();
     std::vector<FramebufferModel*> previous;
+    const bool levelChanged = m_resolutionLevel != transaction->saved.level;
+    if (levelChanged) m_cropRect = QRect();
     m_resolutionLevel = transaction->saved.level;
     m_resolutionLevels = transaction->levels;
     for (size_t i = 0; i < destinations.size(); ++i) {
@@ -753,6 +773,7 @@ void ImageFileWidget::commitResolutionLevel()
     emit activeFramebufferChanged();
     emit refreshInProgressChanged(false);
     emit previewsReplaced(); // Minimal view rebinds before any old model is destroyed.
+    if (levelChanged) emit cropChanged();
     for (auto* old : previous) delete old;
     setUpdatesEnabled(updates);
 }
@@ -1012,6 +1033,7 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createStereoPreview(OpenEXRIma
            compressionDescription(source->header(pair.eyes[1]->getPart()).compression()));
     std::unique_ptr<RGBFramebufferWidget> widget(new RGBFramebufferWidget(this));
     auto* model = new RGBFramebufferModel("", RGBFramebufferModel::Layer_RGB, widget.get());
+    if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
     widget->setPreviewMode(m_rgbPreviewMode);
     configureFramebuffer(widget.get(), model, this);
     model->loadStereo(source->sharedEXR(), {{colorInput(pair.eyes[0]), colorInput(pair.eyes[1])}}, level);
@@ -1054,6 +1076,7 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createPreview(
           new YFramebufferWidget(this));
         auto* model
           = new YFramebufferModel(item->getOriginalFullName(), widget.get());
+        if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
         configureFramebuffer(widget.get(), model, this);
         model->load(source->sharedEXR(), partId, level);
         preview.widget = widget.release();
@@ -1068,6 +1091,7 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createPreview(
       item->getOriginalFullName(),
       input.layout,
       widget.get());
+    if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
     widget->setPreviewMode(m_rgbPreviewMode);
     configureFramebuffer(widget.get(), model, this);
     model->load(source->sharedEXR(), partId, input.channels, level);
@@ -1080,6 +1104,7 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createPreview(
 QMdiSubWindow* ImageFileWidget::installPreview(PreparedPreview& preview, bool followSelection)
 {
     if (!preview.widget || !preview.model) return nullptr;
+    preview.model->setPreviewCrop(m_cropRect);
     const QScopedValueRollback<bool> follow(m_followInspectorSelection,
       followSelection && m_followInspectorSelection);
     QWidget*       widget    = preview.widget;

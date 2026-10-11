@@ -3,6 +3,7 @@
 #include <QString>
 #include <util/ResolutionLevel.h>
 #include <QStringList>
+#include <QRect>
 #include <util/EnvironmentProjection.h>
 #include <util/PreviewImage.h>
 
@@ -107,6 +108,7 @@ namespace ImageSave
         const FramebufferModel* activeModel = nullptr;
         OpenEXRImage*           sourceImage = nullptr;
         ResolutionLevel resolutionLevel;
+        QRect activeCrop; // Captured absolute pixels; applies only to Active Source.
         std::shared_ptr<const EnvironmentProjection::Snapshot> environment;
         std::shared_ptr<const PreviewImage::Snapshot> preview;
     };

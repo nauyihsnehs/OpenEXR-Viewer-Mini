@@ -99,8 +99,12 @@ class ImageFileWidget: public QWidget
     StereoMode stereoMode() const { return m_stereoMode; }
     QString stereoUnavailableReason(StereoMode mode) const;
     void setStereoMode(StereoMode mode);
+    QRect cropRect() const { return m_cropRect; }
+    void setCropRect(const QRect& crop);
 
   signals:
+    void cropChanged();
+    void previewGeometryAboutToChange();
     void minimalViewRequested();
     void openFileOnDropEvent(const QString& filename);
     void activeFramebufferChanged();
@@ -206,6 +210,7 @@ class ImageFileWidget: public QWidget
     std::unique_ptr<PreparedPreview> m_initialPrepared;
     std::unique_ptr<PreparedPreview> m_pendingStereo;
     ResolutionLevel m_resolutionLevel;
+    QRect m_cropRect;
     std::vector<ResolutionLevel> m_resolutionLevels = {{0, 0}};
     unsigned m_preparationGeneration = 0;
     StereoMode m_stereoMode = StereoDefault;

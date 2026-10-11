@@ -164,6 +164,11 @@ class IconEngine : public QIconEngine
                 painter->drawLine(QPointF(5, 5), QPointF(15, 15));
                 painter->drawLine(QPointF(15, 5), QPointF(5, 15));
                 break;
+            case Crop:
+                path.moveTo(5, 2); path.lineTo(5, 15); path.lineTo(18, 15);
+                path.moveTo(2, 5); path.lineTo(15, 5); path.lineTo(15, 18);
+                painter->drawPath(path);
+                break;
             case AutoRange:
                 path.moveTo(5, 3); path.lineTo(2, 3); path.lineTo(2, 17); path.lineTo(5, 17);
                 path.moveTo(15, 3); path.lineTo(18, 3); path.lineTo(18, 17); path.lineTo(15, 17);

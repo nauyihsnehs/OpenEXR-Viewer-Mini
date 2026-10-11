@@ -432,12 +432,12 @@ QString HdrRenderer::statusDetail() const
 
 bool HdrRenderer::render(WId window, QSize size, qreal dpr, const HdrPreviewFrame& frame,
                          const QTransform& transform, const QRectF& visible, bool smooth,
-                         const QPixmap& checkerboard, const QImage& overlay, bool markersEnabled)
+                         const QPixmap& checkerboard, const QImage& overlay, bool overlayRequired)
 {
     auto& state = *m_impl;
     if (!available() || reinterpret_cast<HWND>(window) != state.display.window || !frame.data) return false;
-    if (markersEnabled && overlay.isNull())
-        return state.fail(translate("Could not allocate the HDR anomaly marker overlay."));
+    if (overlayRequired && overlay.isNull())
+        return state.fail(translate("Could not allocate the HDR preview overlay."));
     if (!std::isfinite(dpr) || dpr <= 0. || !std::isfinite(frame.exposure)
         || !std::isfinite(float(transform.m11())) || !std::isfinite(float(transform.m22()))
         || !std::isfinite(float(transform.dx())) || !std::isfinite(float(transform.dy()))

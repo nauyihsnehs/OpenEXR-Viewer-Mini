@@ -195,8 +195,8 @@
        <item row="6" column="0" colspan="2">
         <widget class="QLabel" name="deepInfoLabel">
          <property name="wordWrap"><bool>true</bool></property>
-         <property name="text"><string>All Deep samples saved; Depth Range ignored. A and Z included.</string></property>
-         <property name="toolTip"><string>Deep Scanline uses lossless ZIPS and original channel types. All original samples are saved, regardless of the preview Depth Range. A and Z are included as dependencies.</string></property>
+         <property name="text"><string>All Deep samples in exported pixels saved; Depth Range ignored. A and Z included.</string></property>
+         <property name="toolTip"><string>Deep Scanline uses lossless ZIPS and original channel types. Active Source follows Crop; Layered Source keeps full source windows. All samples within exported pixels are saved, regardless of the preview Depth Range. A and Z are included as dependencies.</string></property>
         </widget>
        </item>
       </layout>

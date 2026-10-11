@@ -36,7 +36,7 @@ class HdrRenderer
     bool render(WId window, QSize size, qreal devicePixelRatio,
                 const HdrPreviewFrame& frame, const QTransform& imageToViewport,
                 const QRectF& visiblePixels, bool smooth, const QPixmap& checkerboard,
-                const QImage& markers, bool markersEnabled);
+                const QImage& overlay, bool overlayRequired);
   private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;

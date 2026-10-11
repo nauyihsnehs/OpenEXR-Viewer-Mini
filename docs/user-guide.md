@@ -68,6 +68,7 @@ dimensions remain unchanged by preview resolution levels or projections.
 | F5 / Esc | Refresh / quit |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous file tab |
 | Ctrl+C / Ctrl+Shift+C | Copy at up to 1024 pixels wide / full-size copy |
+| C | Edit the shared preview crop using pixel coordinates |
 | Wheel; + / - | Zoom |
 | 0 / 1; zoom percentage button | Fit / 100%; toggle Fit and 100% |
 | Left or middle drag | Pan in the complete workspace; see projection exceptions below |
@@ -157,7 +158,54 @@ Pixel aspect scales horizontally. At full output size, height equals display-win
 height and width is `round(display width × pixel aspect)`, at least one pixel.
 Copy/PNG retain transparent padding. JPEG offers Black (0, default) or White (1)
 background, remembered for the application session. The checkerboard is never
-exported. Raw EXR retains the full Data Window, including cropped data.
+exported. Active Source EXR/HDR follows the applied crop; Layered Source EXR retains
+the full source windows.
+
+### Crop
+
+**View > Crop** or the toolbar crop button (C) shows an embedded control bar
+above the image, with X, Y, W (Width) and H (Height) fields, Reset, Cancel and
+Apply. It reserves its own space and wraps in narrow views. The image shows its
+complete native canvas while editing. Drag inside the rectangle with the left
+mouse button to move it; drag a border or one of the eight handles to resize it.
+Resizing fixes the opposite edge or corner. Mouse and numeric changes immediately
+update the rectangle, pixel controls and shaded outside area.
+The image stays centered while editing, including in minimal view. Dragging
+outside the frame, middle-button dragging and keyboard scrolling cannot pan it
+or move the minimal window. The wheel and zoom commands scale around the complete
+canvas center. Normal preview navigation returns when editing ends.
+The first rectangle covers the full canvas;
+an existing crop is restricted to the current canvas for editing. If it has no
+intersection, editing starts with the full current canvas.
+
+Coordinates are absolute image pixels, including negative/nonzero origins.
+Controls step by one pixel. Both mouse and numeric edits keep the rectangle inside
+the current Display Window, with a minimum size of 1×1. Dragging past the opposite
+edge stops at that minimum; dragging outside the canvas stops at its boundary.
+Changing X/Y preserves size; changing Width/Height preserves the top-left corner.
+Shrink a full-canvas rectangle before moving it. Only the displayed frame is
+adjusted; dragging outside it does not create another selection.
+**Apply** or Enter commits; **Cancel** or Esc restores the previous crop and view.
+Esc does not quit while editing. Copy/export, right-click color reset and
+double-click mode switching pause during editing. The editor border, handles and
+shading are never output pixels.
+
+All layers, channels and Parts in the same file share the same pixel rectangle;
+each keeps its own pixel aspect. Missing data or areas outside a Part's original
+Display Window remain transparent (checkerboard in the viewer). Pixel readouts
+keep their original file coordinates. Copies, PNG/JPEG **Preview**, and **Active
+Source** EXR/HDR exports follow the crop; full-size copy means the cropped preview
+at full output size. **Layered Source**, Exposure Bracket and Projection exports
+keep their existing ranges. Reset Crop before Active Source export to save the
+complete source. The open source data remains intact.
+
+**View > Reset Crop**, also available in the crop controls, restores complete
+previews. Crop is available only in the
+native view; projected views temporarily ignore it, and returning to native
+restores it. Color/depth changes and refresh preserve the applied crop. Switching
+file, preview or view mode, or starting refresh/level preparation, cancels pending
+edits. A successful Mipmap/Ripmap level change clears the applied crop; failure
+keeps it. Each file has its own crop, retained only for the current session.
 
 ### NaN/Inf diagnostics
 
@@ -246,9 +294,11 @@ is committed. Refresh clamps a manual interval to new bounds and recomputes a
 full-range selection. Color reset does not reset depth. A new Anaglyph inherits
 the interval and applies it to both eyes without changing existing eye pages.
 
-Preview, HDR and bracket outputs use the selected composite. Raw EXR always
-retains all native samples, types and file order using Deep Scanline/ZIPS; selected
-color exports include required A/Z. Deep Multipart requires the Preserve multipart option.
+Preview, HDR and bracket outputs use the selected composite. Raw EXR retains all
+native samples, types and file order within exported pixels using Deep Scanline/ZIPS;
+Active Source follows the native crop, while Layered Source keeps full source
+windows. Depth Range never filters raw samples. Selected color exports include
+required A/Z. Deep Multipart requires the Preserve multipart option.
 Deep Tiled, ZBack volumes, cross-file composition and a per-pixel sample table
 are unsupported.
 
@@ -322,16 +372,25 @@ applicable; JPEG quality and preview transparency background are adjustable.
 
 | Target | Content and limits |
 | --- | --- |
-| Preview (PNG/JPEG) | Display canvas, aspect correction, selected projection/depth and enabled markers; HDR display becomes SDR Exposure at the same EV |
-| Active Source (EXR) | Active source channels, full source windows and selected stored level; YC retains Y/RY/BY sampling and names |
+| Preview (PNG/JPEG) | Display canvas or applied native crop, aspect correction, selected projection/depth and enabled markers; HDR display becomes SDR Exposure at the same EV |
+| Active Source (EXR) | Active source channels and selected stored level, restricted to the applied native crop; no crop exports full source windows |
 | Layered Source (EXR) | Selected source level across parts/channels; the Preserve multipart option keeps order, names and windows |
-| Active Source (HDR) | Display-linear source colors/current Deep composite, before exposure and tone mapping; RGBE cannot preserve negative/nonfinite values or arbitrary channels/alpha |
+| Active Source (HDR) | Display-linear source colors/current Deep composite inside the applied native crop, before exposure and tone mapping; missing pixels are black, and RGBE cannot preserve negative/nonfinite values or arbitrary channels/alpha |
 | Exposure Bracket | 3/5/7/9 PNG/JPEG exposures around a center EV, with configurable step, from source-linear colors |
 | Projection | Independent output projection, dimensions and camera; PNG/JPEG apply captured display settings, EXR writes linear converted values |
 
 Flat EXR supports HALF/FLOAT and None/RLE/ZIP/PIZ/DWAA/DWAB compression. Use
 FLOAT+ZIP for source-value comparisons; HALF and lossy compression can change
 values. Flat output uses scanlines and does not preserve tiles or the full pyramid.
+Active Source EXR keeps absolute coordinates: its Display Window is the crop and
+its Data Window contains the overlapping source pixels. Missing areas remain
+transparent. A crop with no source pixels fails explicitly; Preview can export
+an empty transparent region. YC/custom subsampling is preserved when the output
+data window is aligned; otherwise affected channels use the loader's expanded
+source samples at full resolution. Uncropped/Layered Source keeps source sampling.
+Partial source crops omit full-environment `envmap` metadata.
+The native crop is captured when Export opens, including for source exports from
+a projected view. Projection conversion and Exposure Bracket retain their own ranges.
 **RGB/YC** includes RGB/Y/RY/BY/A and skips noncolor parts;
 an empty selection fails. **Basic** preserves supported chromaticities, pixel
 aspect, view and environment metadata; **None** removes optional metadata.

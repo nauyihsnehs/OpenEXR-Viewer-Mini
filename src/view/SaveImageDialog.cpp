@@ -210,7 +210,12 @@ void SaveImageDialog::setSourceState(bool available, bool previewReady, const QS
         const QString reason = value == ImageSave::TargetProjectionConversion
           ? tr("Requires a completed preview from a complete LatLong or Cube source at this level.")
           : tr("Anaglyph is a derived preview. Select an eye layer for source/HDR export.");
-        ui->targetCombo->setItemData(i, enabled ? QString() : reason, Qt::ToolTipRole);
+        const QString range = value == ImageSave::TargetActiveOriginal
+          ? tr("Export source pixels inside the applied native crop. Reset Crop to export the full source.")
+          : value == ImageSave::TargetLayeredOriginal
+            ? tr("Export full source parts and windows. The preview crop does not limit Layered Source.")
+            : QString();
+        ui->targetCombo->setItemData(i, enabled ? range : reason, Qt::ToolTipRole);
     }
     if (derived && target() != ImageSave::TargetPreview && target() != ImageSave::TargetLayeredOriginal)
         setComboData(ui->targetCombo, ImageSave::TargetPreview);

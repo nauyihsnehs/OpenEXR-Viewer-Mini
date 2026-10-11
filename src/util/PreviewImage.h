@@ -14,7 +14,7 @@ namespace PreviewImage
     // Pixel rectangles are relative to the data-window origin, with exclusive ends.
     struct Geometry {
         Geometry(const QRect& data, const QRect& display, double aspect);
-        explicit Geometry(const FramebufferModel& model);
+        explicit Geometry(const FramebufferModel& model, bool applyCrop = true);
         QRectF displayPixels;
         QRectF visiblePixels;
         QTransform imageToScene;

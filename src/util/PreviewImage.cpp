@@ -13,9 +13,18 @@ PreviewImage::Geometry::Geometry(const QRect& data, const QRect& display, double
       imageToScene(QTransform::fromScale(aspect, 1.))
 {}
 
-PreviewImage::Geometry::Geometry(const FramebufferModel& model)
+PreviewImage::Geometry::Geometry(const FramebufferModel& model, bool applyCrop)
     : Geometry(model.previewDataWindow(), model.previewDisplayWindow(), model.previewPixelAspect())
 {
+    if (applyCrop && !model.isProjected() && !model.previewCrop().isEmpty()) {
+        const QRect crop = model.previewCrop();
+        const QPoint origin = model.previewDataWindow().topLeft();
+        displayPixels = QRectF(double(crop.x()) - origin.x(), double(crop.y()) - origin.y(),
+                               crop.width(), crop.height());
+        // A common canvas never reveals data outside a part's original display
+        // window. Missing areas remain transparent across layers and parts.
+        visiblePixels = visiblePixels.intersected(displayPixels);
+    }
     if (model.isProjected() && !displayPixels.isEmpty()) {
         const QSize canvas = model.projectionCanvasSize();
         imageToScene = QTransform::fromScale(canvas.width() / displayPixels.width(),

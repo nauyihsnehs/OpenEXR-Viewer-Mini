@@ -36,6 +36,7 @@
 #include "ViewerIcons.h"
 #include "FramebufferInfo.h"
 #include "MinimalImageWidget.h"
+#include "CropControls.h"
 #include "RGBFramebufferWidget.h"
 #include <util/PreviewImage.h>
 #include <OpenEXR/ImfTileDescription.h>
@@ -420,6 +421,18 @@ MainWindow::MainWindow(QWidget* parent)
         updateShowActions();
     });
     setupThemeActions();
+    m_applyCropAction = new QAction(tr("Apply Crop"), this);
+    m_applyCropAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    m_applyCropAction->setShortcuts({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+    m_applyCropAction->setEnabled(false);
+    connect(m_applyCropAction, &QAction::triggered, this, [this] {
+        if (m_cropControls) m_cropControls->applyCrop();
+    });
+    m_cancelCropAction = new QAction(tr("Cancel Crop"), this);
+    m_cancelCropAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    m_cancelCropAction->setShortcut(QKeySequence(Qt::Key_Escape));
+    m_cancelCropAction->setEnabled(false);
+    connect(m_cancelCropAction, &QAction::triggered, this, [this] { finishCropEditing(); });
     setAcceptDrops(true);
 
     m_openFileTabs->setMovable(true);
@@ -470,6 +483,7 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+    finishCropEditing();
 #ifdef _WIN32
     qApp->removeNativeEventFilter(m_windowsWindowFrameFilter.get());
     m_windowsWindowFrameFilter.reset();
@@ -505,6 +519,7 @@ void MainWindow::setupWorkspace()
     };
     decorate(ui->action_Open, ViewerIcons::Open, tr("Open Image"));
     decorate(ui->action_Save, ViewerIcons::Export, tr("Export Image"));
+    decorate(ui->action_Crop, ViewerIcons::Crop, tr("Crop"));
     decorate(ui->action_ModeExposure, ViewerIcons::Exposure, tr("Exposure"));
     decorate(ui->action_ModeToneMapping, ViewerIcons::ToneMapping, tr("Tone Mapping"));
     decorate(ui->action_ModeScalarMapping, ViewerIcons::ScalarMapping, tr("Scalar Mapping"));
@@ -516,6 +531,7 @@ void MainWindow::setupWorkspace()
     decorate(ui->action_ShowInspector, ViewerIcons::Inspector, tr("Inspector"));
     toolbar->addAction(ui->action_Open);
     toolbar->addAction(ui->action_Save);
+    toolbar->addAction(ui->action_Crop);
     toolbar->addSeparator();
     toolbar->addAction(ui->action_ModeExposure);
     toolbar->addAction(ui->action_ModeToneMapping);
@@ -660,6 +676,7 @@ void MainWindow::setupPreviewModeActions()
 
 void MainWindow::applyRgbPreviewMode(RGBFramebufferModel::PreviewMode mode)
 {
+    finishCropEditing();
     m_rgbPreviewMode = mode;
     for (int i = 0; i < m_openFileTabs->count(); i++) {
         ImageFileWidget* widget
@@ -910,8 +927,100 @@ ImageFileWidget* MainWindow::currentFileWidget() const
 }
 
 
+void MainWindow::on_action_Crop_triggered()
+{
+    if (m_cropView) {
+        finishCropEditing();
+        return;
+    }
+    auto* document = currentFileWidget();
+    const auto* model = document ? document->activeFramebufferModel() : nullptr;
+    auto* view = document ? document->activeGraphicsView() : nullptr;
+    if (m_minimalView && m_minimalPage) view = m_minimalPage->view();
+    if (!document || document->isRefreshInProgress() || !model || !view) {
+        updateShowActions();
+        return;
+    }
+    m_cropWindowGeometry = m_minimalView ? saveGeometry() : QByteArray();
+    if (!view->beginCropEditing()) {
+        updateShowActions();
+        return;
+    }
+    m_cropView = view;
+    m_cropDocument = document;
+    m_cropModel = model;
+    if (!m_cropControls) {
+        m_cropControls = new CropControls(view);
+        connect(m_cropControls, &CropControls::cropAdjusted, this, [this](const QRect& crop) {
+            if (m_cropView) m_cropView->setCropCandidate(crop);
+        });
+        connect(m_cropControls, &CropControls::applyRequested, this, [this] { finishCropEditing(true); });
+        connect(m_cropControls, &CropControls::resetRequested, this, &MainWindow::on_action_ResetCrop_triggered);
+        connect(m_cropControls, &CropControls::cancelRequested, this, [this] { finishCropEditing(); });
+    }
+    m_cropConnections.append(connect(view, &GraphicsView::cropEditingInvalidated,
+                                      this, [this] { finishCropEditing(); }));
+    m_cropConnections.append(connect(model, &QObject::destroyed,
+                                      this, [this] { finishCropEditing(); }));
+    m_cropConnections.append(connect(document, &QObject::destroyed,
+                                      this, [this] { finishCropEditing(); }));
+    m_cropConnections.append(connect(view, &GraphicsView::cropCandidateChanged, this, [this](const QRect& crop) {
+        if (m_cropControls && m_cropModel) m_cropControls->setCrop(m_cropModel->getDisplayWindow(), crop);
+    }));
+    m_cropControls->setCrop(model->getDisplayWindow(), view->cropCandidate());
+    view->setCropControls(m_cropControls);
+    m_cropConnections.append(connect(view, &GraphicsView::cropControlsSizeChanged, this, [this] {
+        if (m_minimalView && m_cropView) resizeMinimalView(m_cropView->viewState().zoom);
+    }));
+    ui->action_Quit->setShortcut(QKeySequence());
+    m_applyCropAction->setEnabled(true);
+    m_cancelCropAction->setEnabled(true);
+    if (m_minimalView) resizeMinimalView(0.);
+    updateShowActions();
+    view->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::finishCropEditing(bool apply)
+{
+    if (!m_cropView && !m_cropDocument && !m_cropModel) return;
+    const auto view = m_cropView;
+    const auto document = m_cropDocument;
+    const auto model = m_cropModel;
+    const QRect crop = view ? view->cropCandidate() : QRect();
+    const bool valid = apply && view && document && model
+        && !document->isRefreshInProgress() && document == currentFileWidget()
+        && document->activeFramebufferModel() == model.data() && !model->isProjected()
+        && !crop.isEmpty() && model->getDisplayWindow().contains(crop);
+    m_cropView.clear();
+    m_cropDocument.clear();
+    m_cropModel.clear();
+    for (const auto& connection : m_cropConnections) disconnect(connection);
+    m_cropConnections.clear();
+    if (view) view->setCropControls(nullptr);
+    else if (m_cropControls) m_cropControls->hide();
+    m_applyCropAction->setEnabled(false);
+    m_cancelCropAction->setEnabled(false);
+    ui->action_Quit->setShortcut(QKeySequence(Qt::Key_Escape));
+    if (view) view->endCropEditing(!valid);
+    if (valid) document->setCropRect(crop);
+    if (m_minimalView && m_minimalPage && view == m_minimalPage->view()) {
+        if (valid) resizeMinimalView(0.);
+        else if (!m_cropWindowGeometry.isEmpty()) restoreGeometry(m_cropWindowGeometry);
+    }
+    m_cropWindowGeometry.clear();
+    if (view) view->setFocus(Qt::OtherFocusReason);
+    updateShowActions();
+}
+
+void MainWindow::on_action_ResetCrop_triggered()
+{
+    finishCropEditing();
+    if (auto* document = currentFileWidget()) document->setCropRect(QRect());
+}
+
 void MainWindow::copyActiveImage(bool fullResolution)
 {
+    if (m_cropView) return;
     ImageFileWidget*        widget = currentFileWidget();
     const FramebufferModel* model
       = widget ? widget->activeFramebufferModel() : nullptr;
@@ -949,6 +1058,10 @@ void MainWindow::applyPanelVisibilityToAllTabs() const
 
 void MainWindow::updateShowActions()
 {
+    if (m_cropView && (!m_cropDocument || currentFileWidget() != m_cropDocument.data()
+        || !m_cropModel || m_cropDocument->activeFramebufferModel() != m_cropModel.data()
+        || m_cropDocument->isRefreshInProgress() || m_cropModel->isProjected()))
+        finishCropEditing();
     syncPreviewModeActions();
     if (m_minimalView && !m_switchingMinimalView && !m_rebindingMinimalModel) {
         const auto* currentModel = currentFileWidget()
@@ -961,13 +1074,23 @@ void MainWindow::updateShowActions()
     ImageFileWidget*        widget = currentFileWidget();
     const FramebufferModel* model
       = widget ? widget->activeFramebufferModel() : nullptr;
-    const bool copyEnabled = model && model->isFullPreviewReady();
+    const bool editingCrop = bool(m_cropView);
+    const bool copyEnabled = !editingCrop && model && model->isFullPreviewReady();
     ui->action_Refresh->setEnabled(widget && widget->isDocumentReady()
       && !widget->isStream() && !widget->isRefreshInProgress());
 
-    ui->action_Save->setEnabled(model && !model->getLoadedImage().isNull());
+    ui->action_Save->setEnabled(!editingCrop && model && !model->getLoadedImage().isNull());
     ui->action_CopyImage->setEnabled(copyEnabled);
     ui->action_CopyImageFullResolution->setEnabled(copyEnabled);
+    ui->action_CopyImageFullResolution->setToolTip(tr("Copy the current preview, including its crop, at full output resolution."));
+    ui->action_Crop->setEnabled(editingCrop || (model && model->isFullPreviewReady()
+        && !model->isProjected() && !model->getDisplayWindow().isEmpty()
+        && widget && !widget->isRefreshInProgress()));
+    ui->action_Crop->setChecked(editingCrop);
+    ui->action_Crop->setToolTip(model && model->isProjected()
+        ? tr("Crop is available in the native view. Return to it to restore the shared crop.")
+        : tr("Drag the crop frame to move it, or its edges and corners to resize it. The image stays centered; the wheel zooms. Use the pixel controls for precision. All layers share the crop. (C)"));
+    ui->action_ResetCrop->setEnabled(widget && !widget->isRefreshInProgress() && !widget->cropRect().isEmpty());
     if (m_projectionMenu) {
         const bool enabled = model && model->isImageLoaded() && model->environmentSource().available();
         m_projectionMenu->setEnabled(enabled);
@@ -1091,6 +1214,17 @@ bool MainWindow::handleEmptyOpenClick(QObject* watched, QEvent* event)
 
 void MainWindow::addFileTab(ImageFileWidget* fileWidget, const QString& title)
 {
+    connect(fileWidget, &ImageFileWidget::previewGeometryAboutToChange, this, [this, fileWidget] {
+        if (m_cropDocument == fileWidget) finishCropEditing();
+    });
+    connect(fileWidget, &ImageFileWidget::cropChanged, this, [this, fileWidget] {
+        if (currentFileWidget() != fileWidget) return;
+        if (m_minimalView) {
+            m_completeViewState.fit = true;
+            resizeMinimalView(0.);
+        }
+        updateShowActions();
+    });
     connect(fileWidget, &ImageFileWidget::minimalViewRequested,
             this, &MainWindow::toggleMinimalView);
     applyPanelVisibility(fileWidget);
@@ -1170,6 +1304,7 @@ QRect MainWindow::availableScreenGeometry(const QPoint& center) const
 void MainWindow::toggleMinimalView()
 {
     if (m_switchingMinimalView) return;
+    finishCropEditing();
     if (m_minimalView) {
         leaveMinimalView();
         return;
@@ -1259,11 +1394,15 @@ void MainWindow::bindMinimalModel(const FramebufferModel* model)
                                         this, [this] {
         if (m_minimalView) resizeMinimalView(m_minimalPage->view()->viewState().zoom);
     }));
+    m_minimalConnections.append(connect(model, &FramebufferModel::previewCropChanged, this, [this] {
+        if (m_minimalView) resizeMinimalView(0.);
+    }));
 }
 
 void MainWindow::leaveMinimalView()
 {
     if (!m_minimalView || m_switchingMinimalView) return;
+    finishCropEditing();
     QScopedValueRollback<bool> switching(m_switchingMinimalView, true);
     m_minimalView = false;
     m_rebindingMinimalModel = false;
@@ -1303,7 +1442,8 @@ void MainWindow::resizeMinimalView(double zoom)
     const QPoint center = frameGeometry().center();
     const QRect available = availableScreenGeometry(center);
     const int footer = m_minimalPage->footerHeight();
-    const QRectF canvas = PreviewImage::Geometry(*m_minimalModel).sceneWindow();
+    auto* view = m_minimalPage->view();
+    const QRectF canvas = view->previewGeometry().sceneWindow();
     const double imageWidth = canvas.width();
     const double imageHeight = canvas.height();
     if (imageWidth <= 0. || imageHeight <= 0. || !std::isfinite(imageWidth)) return;
@@ -1311,11 +1451,23 @@ void MainWindow::resizeMinimalView(double zoom)
                                 qMax(1, available.height() - footer) / imageHeight);
     if (maximum <= 0.) return;
     zoom = zoom <= 0. ? maximum : qBound(qMin(0.01, maximum), zoom, maximum);
-    const int controlWidth = qMin(available.width(), m_minimalPage->minimumControlWidth());
-    setMinimumSize(controlWidth, footer + 1);
-    const QSize size(qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width()),
-                     qBound(1, int(std::ceil(imageHeight * zoom)),
-                            qMax(1, available.height() - footer)) + footer);
+    const int controlWidth = qMin(available.width(),
+                                 qMax(m_minimalPage->minimumControlWidth(), view->minimumWidth()));
+    int width = 0, controlsHeight = 0;
+    // Reducing zoom can wrap the controls into a second or third row.
+    for (int pass = 0; pass < 3; ++pass) {
+        width = qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width());
+        controlsHeight = view->cropControlsHeightForWidth(width);
+        const double limit = qMax(1, available.height() - footer - controlsHeight) / imageHeight;
+        if (zoom <= limit) break;
+        zoom = limit;
+    }
+    width = qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width());
+    controlsHeight = view->cropControlsHeightForWidth(width);
+    const int chromeHeight = footer + controlsHeight;
+    setMinimumSize(controlWidth, chromeHeight + 1);
+    const QSize size(width, qBound(1, int(std::ceil(imageHeight * zoom)),
+                                  qMax(1, available.height() - chromeHeight)) + chromeHeight);
     QPoint position = center - QPoint(size.width() / 2, size.height() / 2);
     position.setX(qBound(available.left(), position.x(), available.right() - size.width() + 1));
     position.setY(qBound(available.top(), position.y(), available.bottom() - size.height() + 1));
@@ -1355,7 +1507,7 @@ void MainWindow::updateMinimalSummary()
             parameter += " | " + m_minimalModel->environmentSource().unavailableReason;
     }
     const QSize displaySize = m_minimalModel->isProjected() ? m_minimalModel->projectionCanvasSize()
-      : m_minimalModel->previewDisplayWindow().size();
+      : m_minimalPage->view()->previewGeometry().displayPixels.size().toSize();
     const QString detail = tr("%1 | %2×%3 | %4% | %5")
       .arg(layer.isEmpty() ? file : file + " | " + layer)
       .arg(displaySize.width()).arg(displaySize.height())
@@ -1413,6 +1565,7 @@ void MainWindow::on_action_Open_triggered()
 
 void MainWindow::on_action_Save_triggered()
 {
+    if (m_cropView) return;
     ImageFileWidget*        widget = currentFileWidget();
     const FramebufferModel* model
       = widget ? widget->activeFramebufferModel() : nullptr;
@@ -1434,6 +1587,7 @@ void MainWindow::on_action_Save_triggered()
     const QPointer<const FramebufferModel> guardedModel(model);
     const QPointer<OpenEXRImage> guardedImage(widget ? widget->sourceImage() : nullptr);
     const ResolutionLevel savedLevel = widget ? widget->resolutionLevel() : ResolutionLevel();
+    const QRect savedCrop = model->previewCrop();
     bool multilevel = false;
     bool deepSource = false;
     if (guardedImage) {
@@ -1478,13 +1632,14 @@ void MainWindow::on_action_Save_triggered()
       &dialog,
       &SaveImageDialog::saveRequested,
       &dialog,
-      [this, &dialog, guardedModel, guardedImage, updateSource, savedLevel, environment, preview]() {
+      [this, &dialog, guardedModel, guardedImage, updateSource, savedLevel, savedCrop, environment, preview]() {
           updateSource();
           if (!guardedModel || !guardedImage || !guardedModel->isImageLoaded()) return;
           ImageSave::Source source;
           source.activeModel = guardedModel.data();
           source.sourceImage = guardedImage.data();
           source.resolutionLevel = savedLevel;
+          source.activeCrop = savedCrop;
           source.environment = environment;
           source.preview = preview;
           ImageSave::Options options    = dialog.options();
@@ -1534,6 +1689,7 @@ void MainWindow::on_action_CopyImageFullResolution_triggered()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    finishCropEditing();
     leaveMinimalView();
     writeSettings();
     event->accept();
@@ -1827,6 +1983,7 @@ void MainWindow::readSettings()
 
 void MainWindow::onTabCloseRequested(int idx)
 {
+    if (m_openFileTabs->widget(idx) == m_cropDocument.data()) finishCropEditing();
     leaveMinimalView();
     // Saves state in case this is the last opened tab
     auto* widget = qobject_cast<ImageFileWidget*>(m_openFileTabs->widget(idx));
@@ -1905,6 +2062,7 @@ void MainWindow::on_action_Refresh_triggered()
 
 void MainWindow::onCurrentChanged(int index)
 {
+    finishCropEditing();
     queueHdrAvailabilityProbe();
     if (!m_switchingMinimalView) leaveMinimalView();
     if (index == -1) {

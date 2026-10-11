@@ -73,6 +73,8 @@ class FramebufferModel: public QObject
     QRect previewDisplayWindow() const { return m_projected ? m_projected->displayWindow : getDisplayWindow(); }
     float previewPixelAspect() const { return m_projected ? 1.f : pixelAspectRatio(); }
     bool isProjected() const { return bool(m_projected); }
+    QRect previewCrop() const { return m_previewCrop; }
+    void setPreviewCrop(const QRect& crop);
     std::string projectedColorInfo(int x, int y, bool compact = false) const;
     // Deep has no single raw value per pixel: its 2D buffer is the current composite.
     // Lossless Deep export must read deepSamples(), including native channel types.
@@ -163,6 +165,9 @@ class FramebufferModel: public QObject
     virtual std::array<int, 3> displayRgbComponents() const;
 
   signals:
+    void previewCropChanged();
+    void projectionAboutToChange();
+    void previewModeAboutToChange();
     void anomalyMarkersChanged();
     void imageChanged();
     void imageLoaded();
@@ -204,6 +209,7 @@ class FramebufferModel: public QObject
       const Cancellation& cancel, const Progress& progress = {});
 
   private:
+    QRect m_previewCrop;
     DepthRange m_depthRange;
     EnvironmentProjection::State m_requestedProjection, m_committedProjection;
     EnvironmentProjection::ColorMapper m_colorMapper;

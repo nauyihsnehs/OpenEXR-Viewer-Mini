@@ -49,6 +49,14 @@ EnvironmentProjection::State FramebufferModel::projectionState() const
 EnvironmentProjection::State FramebufferModel::requestedProjectionState() const
 { return EnvironmentProjection::resolve(m_requestedProjection, *m_data); }
 
+void FramebufferModel::setPreviewCrop(const QRect& crop)
+{
+    const QRect next = crop.isEmpty() ? QRect() : crop;
+    if (m_previewCrop == next) return;
+    m_previewCrop = next;
+    emit previewCropChanged();
+}
+
 bool FramebufferModel::assignProjectionState(EnvironmentProjection::State state)
 {
     if (!isImageLoaded() || !std::isfinite(state.yaw) || !std::isfinite(state.pitch)
@@ -60,6 +68,7 @@ bool FramebufferModel::assignProjectionState(EnvironmentProjection::State state)
     state.pitch = std::max(-90., std::min(90., state.pitch));
     state.fieldOfView = std::max(10., std::min(150., state.fieldOfView));
     if (state == requestedProjectionState()) return false;
+    emit projectionAboutToChange();
     m_requestedProjection = state;
     return true;
 }

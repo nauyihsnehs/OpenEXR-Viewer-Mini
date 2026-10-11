@@ -28,6 +28,7 @@
 #include <OpenEXR/ImfTileDescription.h>
 
 #include <Imath/ImathBox.h>
+#include <Imath/half.h>
 
 #include <QDir>
 #include <QFileInfo>
@@ -271,8 +272,8 @@ namespace
         return Imath::Box2i(
           Imath::V2i(rect.x(), rect.y()),
           Imath::V2i(
-            rect.x() + rect.width() - 1,
-            rect.y() + rect.height() - 1));
+            int(int64_t(rect.x()) + rect.width() - 1),
+            int(int64_t(rect.y()) + rect.height() - 1)));
     }
 
     QString safeName(const std::string& name)
@@ -306,7 +307,7 @@ namespace
     }
 
     PartData
-    activePart(const FramebufferModel* model, ImageSave::ChannelScope scope)
+    activePart(const FramebufferModel* model, ImageSave::ChannelScope scope, const QRect& crop)
     {
         PartData part;
         part.name        = "active";
@@ -319,6 +320,17 @@ namespace
           = boxFromRect(model->getDataWindow(), part.width, part.height);
         part.displayWindow
           = boxFromRect(model->getDisplayWindow(), part.width, part.height);
+        if (!crop.isEmpty()) {
+            // The display canvas is the common crop; the data window retains
+            // only existing source pixels, leaving missing areas transparent.
+            const QRect data = crop.intersected(model->getDataWindow()).intersected(model->getDisplayWindow());
+            if (data.isEmpty())
+                throw std::runtime_error("The crop contains no active source pixels to export. Use Preview for an empty transparent crop.");
+            part.width = data.width(); part.height = data.height();
+            part.dataWindow = boxFromRect(data, part.width, part.height);
+            part.displayWindow = boxFromRect(crop, crop.width(), crop.height());
+            if (crop != model->getDisplayWindow()) part.envmap = -1;
+        }
         if (const auto* chromaticities = model->rawChromaticities()) {
             part.hasChromaticities = true;
             part.chromaticities = *chromaticities;
@@ -345,6 +357,13 @@ namespace
             channel.sourceName = channel.name;
             channel.xSampling = sampling[srcIndex].x();
             channel.ySampling = sampling[srcIndex].y();
+            if (!crop.isEmpty() && (part.dataWindow.min.x % channel.xSampling != 0
+                || part.dataWindow.min.y % channel.ySampling != 0
+                || part.width % channel.xSampling != 0 || part.height % channel.ySampling != 0)) {
+                // OpenEXR requires aligned sampled windows. Arbitrary pixel
+                // crops use the loader's expanded source samples at 1x1.
+                channel.xSampling = channel.ySampling = 1;
+            }
             const auto firstSample = [](int minimum, int step) {
                 return (int64_t(minimum) / step + (minimum % step > 0 ? 1 : 0)) * step;
             };
@@ -355,10 +374,10 @@ namespace
             channel.pixels.resize(size_t(channel.width) * channel.height);
             for (int y = 0; y < channel.height; ++y)
                 for (int x = 0; x < channel.width; ++x) {
-                    const size_t localX = size_t(firstX + int64_t(x) * channel.xSampling - part.dataWindow.min.x);
-                    const size_t localY = size_t(firstY + int64_t(y) * channel.ySampling - part.dataWindow.min.y);
+                    const size_t localX = size_t(firstX + int64_t(x) * channel.xSampling - model->getDataWindow().x());
+                    const size_t localY = size_t(firstY + int64_t(y) * channel.ySampling - model->getDataWindow().y());
                     channel.pixels[size_t(y) * channel.width + x]
-                      = raw[(localY * part.width + localX) * rawCount + components[srcIndex]];
+                      = raw[(localY * model->width() + localX) * rawCount + components[srcIndex]];
                 }
 
             part.channels.push_back(channel);
@@ -533,39 +552,58 @@ namespace
         return header;
     }
 
-    Imf::FrameBuffer exrFrameBuffer(const PartData& part)
-    {
-        Imf::FrameBuffer framebuffer;
-        for (const ChannelData& channel : part.channels) {
-            framebuffer.insert(
-              channel.name.c_str(),
-              Imf::Slice::Make(
-                Imf::PixelType::FLOAT,
-                const_cast<float*>(channel.pixels.data()),
-                part.dataWindow,
-                sizeof(float),
-                channel.width * sizeof(float),
-                channel.xSampling,
-                channel.ySampling));
+    // OutputFile requires the slice type to match the header channel type.
+    // Own converted HALF samples until writing finishes; FLOAT uses source data.
+    class ExrFrameBuffer {
+      public:
+        ExrFrameBuffer(const PartData& part, const ImageSave::Options& options)
+        {
+            const Imf::PixelType type = exrPixelType(options.pixelType);
+            const size_t stride = type == Imf::HALF ? sizeof(half) : sizeof(float);
+            if (type == Imf::HALF) halves.resize(part.channels.size());
+            for (size_t c = 0; c < part.channels.size(); ++c) {
+                const ChannelData& channel = part.channels[c];
+                void* pixels = const_cast<float*>(channel.pixels.data());
+                if (type == Imf::HALF) {
+                    halves[c].resize(channel.pixels.size());
+                    std::transform(channel.pixels.begin(), channel.pixels.end(), halves[c].begin(),
+                                   [](float value) { return half(value); });
+                    pixels = halves[c].data();
+                }
+                buffer.insert(channel.name.c_str(), Imf::Slice::Make(type, pixels,
+                  part.dataWindow, stride, size_t(channel.width) * stride,
+                  channel.xSampling, channel.ySampling));
+            }
         }
-
-        return framebuffer;
-    }
+        ExrFrameBuffer(const ExrFrameBuffer&) = delete;
+        ExrFrameBuffer& operator=(const ExrFrameBuffer&) = delete;
+        Imf::FrameBuffer buffer;
+      private:
+        std::vector<std::vector<half>> halves;
+    };
 
     template<class Output>
     void writeDeepPixels(Output& output, const PartData& part)
     {
         const auto& deep = *part.deep;
+        const auto sourceWindow = deep.header.dataWindow();
+        const size_t firstX = size_t(int64_t(part.dataWindow.min.x) - sourceWindow.min.x);
+        const size_t firstY = size_t(int64_t(part.dataWindow.min.y) - sourceWindow.min.y);
+        std::vector<uint32_t> counts(part.width);
         std::vector<std::vector<char*>> pointers(part.channels.size(), std::vector<char*>(part.width));
         for (int row = 0; row < part.height; ++row) {
+            const size_t sourceRow = (firstY + size_t(row)) * deep.width + firstX;
+            std::copy_n(deep.counts.data() + sourceRow, part.width, counts.data());
             Imf::DeepFrameBuffer buffer;
-            buffer.insertSampleCountSlice(Imf::Slice::Make(Imf::UINT,
-              const_cast<uint32_t*>(deep.counts.data()), part.dataWindow,
-              sizeof(uint32_t), size_t(part.width) * sizeof(uint32_t)));
+            auto countSlice = Imf::Slice::Make(Imf::UINT, counts.data(),
+              Imath::V2i(part.dataWindow.min.x, 0), part.width, 1,
+              sizeof(uint32_t), size_t(part.width) * sizeof(uint32_t));
+            countSlice.yStride = 0; // Each writePixels(1) consumes this packed row.
+            buffer.insertSampleCountSlice(countSlice);
             for (size_t c = 0; c < part.channels.size(); ++c) {
                 const auto& channel = *deep.find(part.channels[c].sourceName);
                 for (int x = 0; x < part.width; ++x) {
-                    const size_t p = size_t(row) * part.width + x;
+                    const size_t p = sourceRow + size_t(x);
                     pointers[c][x] = deep.counts[p]
                       ? const_cast<char*>(static_cast<const char*>(channel.buffer())) + deep.offsets[p] * channel.stride()
                       : nullptr;
@@ -594,9 +632,9 @@ namespace
                 Imf::DeepScanLineOutputFile file(stream, header);
                 writeDeepPixels(file, part);
             } else {
+                ExrFrameBuffer framebuffer(part, options);
                 Imf::OutputFile file(stream, header);
-                Imf::FrameBuffer framebuffer = exrFrameBuffer(part);
-                file.setFrameBuffer(framebuffer);
+                file.setFrameBuffer(framebuffer.buffer);
                 file.writePixels(part.height);
             }
             stream.commit(); // All OpenEXR objects have finished updating chunk offsets.
@@ -644,9 +682,9 @@ namespace
                         writeDeepPixels(output, parts[i]);
                         continue;
                     }
-                    Imf::OutputPart  output(file, i);
-                    Imf::FrameBuffer framebuffer = exrFrameBuffer(parts[i]);
-                    output.setFrameBuffer(framebuffer);
+                    ExrFrameBuffer framebuffer(parts[i], options);
+                    Imf::OutputPart output(file, i);
+                    output.setFrameBuffer(framebuffer.buffer);
                     output.writePixels(parts[i].height);
                 }
             }
@@ -744,13 +782,17 @@ namespace
     }
 
     ImageSave::Result
-    writeHdr(const FramebufferModel* model, const ImageSave::Options& options)
+    writeHdr(const FramebufferModel* model, const ImageSave::Options& options, const QRect& crop)
     {
         const std::vector<std::string> names  = model->rawChannelNames();
         const std::vector<float>&      pixels = model->getDisplayPixels();
         const int channelCount                = static_cast<int>(names.size());
-        const int width                       = model->width();
-        const int height                      = model->height();
+        const int sourceWidth = model->width(), sourceHeight = model->height();
+        const QRect sourceWindow = model->getDataWindow();
+        const QRect outputWindow = crop.isEmpty() ? sourceWindow : crop;
+        const QRect available = crop.isEmpty() ? sourceWindow
+          : sourceWindow.intersected(model->getDisplayWindow());
+        const int width = outputWindow.width(), height = outputWindow.height();
 
         if (channelCount == 0 || pixels.empty()) {
             return result(
@@ -759,12 +801,14 @@ namespace
         }
 
         const uint64_t expected
-          = uint64_t(width) * uint64_t(height) * uint64_t(model->rawPixelStride());
+          = uint64_t(sourceWidth) * uint64_t(sourceHeight) * uint64_t(model->rawPixelStride());
         if (pixels.size() < expected) {
             return result(
               ImageSave::StatusFailed,
               QObject::tr("The raw framebuffer data is incomplete."));
         }
+        if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4)
+            return result(ImageSave::StatusFailed, QObject::tr("The selected HDR output window is too large or empty."));
 
         const auto rgb = model->displayRgbComponents();
 
@@ -784,8 +828,13 @@ namespace
         line.resize(4 * width);
 
         for (int y = 0; y < height; y++) {
+            line.fill('\0'); // RGBE has no alpha; missing source pixels are black.
             for (int x = 0; x < width; x++) {
-                const size_t offset = model->rawPixelStride() * (size_t(y) * width + x);
+                const QPoint pixel(int(int64_t(outputWindow.x()) + x), int(int64_t(outputWindow.y()) + y));
+                if (!available.contains(pixel)) continue;
+                const size_t localX = size_t(int64_t(pixel.x()) - sourceWindow.x());
+                const size_t localY = size_t(int64_t(pixel.y()) - sourceWindow.y());
+                const size_t offset = model->rawPixelStride() * (localY * sourceWidth + localX);
                 const float r = saneHdrValue(rgbSample(pixels, offset, rgb[0]));
                 const float g = saneHdrValue(rgbSample(pixels, offset, rgb[1]));
                 const float b = saneHdrValue(rgbSample(pixels, offset, rgb[2]));
@@ -921,7 +970,7 @@ namespace
     }
 
     ImageSave::Result saveActiveOriginal(
-      const FramebufferModel* model, const ImageSave::Options& options)
+      const FramebufferModel* model, const ImageSave::Options& options, const QRect& crop)
     {
         if (model->width() <= 0 || model->height() <= 0) {
             return result(
@@ -945,10 +994,10 @@ namespace
         }
 
         if (options.format == ImageSave::FormatHdr)
-            return writeHdr(model, options);
+            return writeHdr(model, options, crop);
 
         return writeSinglePartExr(
-          activePart(model, options.channelScope),
+          activePart(model, options.channelScope, crop),
           options);
     }
 
@@ -1112,7 +1161,7 @@ namespace
               QObject::tr("No active framebuffer."));
         }
 
-        return saveActiveOriginal(source.activeModel, options);
+        return saveActiveOriginal(source.activeModel, options, source.activeCrop);
     }
 }   // namespace
 

@@ -68,6 +68,7 @@ class QMoveEvent;
 class QShowEvent;
 class HdrRenderer;
 class MinimalImageWidget;
+class CropControls;
 class QActionGroup;
 class QMenu;
 #ifdef _WIN32
@@ -92,6 +93,8 @@ class MainWindow: public QMainWindow
     void on_action_Quit_triggered();
     void on_action_CopyImage_triggered();
     void on_action_CopyImageFullResolution_triggered();
+    void on_action_Crop_triggered();
+    void on_action_ResetCrop_triggered();
 
   protected:
     void closeEvent(QCloseEvent* event) override;
@@ -167,6 +170,7 @@ class MainWindow: public QMainWindow
     void             updateWindowFrame();
     void             updateFileTabPresentation();
     void             copyActiveImage(bool fullResolution);
+    void finishCropEditing(bool apply = false);
     void leaveMinimalView();
     void bindMinimalModel(const FramebufferModel* model);
     void resizeMinimalView(double zoom);
@@ -183,6 +187,14 @@ class MainWindow: public QMainWindow
     bool isTitleBarDragArea(const QPoint& pos) const;
 
     Ui::MainWindow* ui;
+    QPointer<CropControls> m_cropControls;
+    QPointer<GraphicsView> m_cropView;
+    QPointer<ImageFileWidget> m_cropDocument;
+    QPointer<const FramebufferModel> m_cropModel;
+    QVector<QMetaObject::Connection> m_cropConnections;
+    QAction* m_applyCropAction = nullptr;
+    QAction* m_cancelCropAction = nullptr;
+    QByteArray m_cropWindowGeometry;
 #ifdef Q_OS_WIN
     std::unique_ptr<HdrRenderer> m_hdrAvailabilityProbe;
     QTimer m_hdrAvailabilityTimer;

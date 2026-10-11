@@ -293,6 +293,7 @@ void RGBFramebufferModel::setExposure(double value)
 void RGBFramebufferModel::setPreviewMode(PreviewMode mode)
 {
     if (m_previewMode == mode) return;
+    emit previewModeAboutToChange();
     m_previewMode = mode;
     updateImage();
 }

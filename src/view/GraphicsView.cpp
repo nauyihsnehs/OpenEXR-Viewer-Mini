@@ -31,6 +31,7 @@
  */
 
 #include "GraphicsView.h"
+#include "CropControls.h"
 #include "FileDrop.h"
 #include <util/AnomalyMarkers.h>
 #include <util/PreviewImage.h>
@@ -45,8 +46,11 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QScrollBar>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <QLayout>
 #include <QLabel>
 #include <QAbstractButton>
@@ -60,6 +64,39 @@
 #include "HdrRenderer.h"
 #endif
 
+namespace {
+enum CropPart {
+    CropNone = 0, CropLeft = 1, CropRight = 2, CropTop = 4, CropBottom = 8, CropMove = 16
+};
+constexpr double cropHandleSize = 8.;
+constexpr double cropHitTolerance = 8.;
+struct CropHandle {
+    QPointF position;
+    int part;
+};
+std::array<CropHandle, 8> cropHandles(const QRectF& frame)
+{
+    return {{{frame.topLeft(), CropLeft | CropTop},
+             {frame.topRight(), CropRight | CropTop},
+             {frame.bottomRight(), CropRight | CropBottom},
+             {frame.bottomLeft(), CropLeft | CropBottom},
+             {QPointF(frame.center().x(), frame.top()), CropTop},
+             {QPointF(frame.right(), frame.center().y()), CropRight},
+             {QPointF(frame.center().x(), frame.bottom()), CropBottom},
+             {QPointF(frame.left(), frame.center().y()), CropLeft}}};
+}
+QRectF cropHandleRect(const QPointF& position)
+{
+    return QRectF(position - QPointF(cropHandleSize / 2., cropHandleSize / 2.),
+                  QSizeF(cropHandleSize, cropHandleSize));
+}
+double squaredDistance(const QPointF& a, const QPointF& b)
+{
+    const QPointF delta = a - b;
+    return delta.x() * delta.x() + delta.y() * delta.y();
+}
+}
+
 GraphicsView::GraphicsView(QWidget* parent): QGraphicsView(parent)
 {
 #ifdef Q_OS_WIN
@@ -67,10 +104,10 @@ GraphicsView::GraphicsView(QWidget* parent): QGraphicsView(parent)
     _hdrSurface = new HdrSurface(viewport(), [this] { paintHdrSurface(); });
     _hdrSurface->setGeometry(viewport()->rect());
     _hdrSurface->installEventFilter(this);
-    viewport()->installEventFilter(this);
     _hdrTimer.setInterval(1000);
     connect(&_hdrTimer, &QTimer::timeout, this, [this] { updateHdrOutput(); });
 #endif
+    viewport()->installEventFilter(this);
     setScene(new QGraphicsScene(this));
     _displayClip = scene()->addRect(QRectF(), QPen(Qt::NoPen), QBrush(Qt::NoBrush));
     _displayClip->setFlag(QGraphicsItem::ItemClipsChildrenToShape);
@@ -88,11 +125,11 @@ GraphicsView::GraphicsView(QWidget* parent): QGraphicsView(parent)
 
 GraphicsView::~GraphicsView()
 {
+    viewport()->removeEventFilter(this);
 #ifdef Q_OS_WIN
     _hdrPainting = _hdrRequested = false;
     _hdrTimer.stop();
     if (_hdrWindow) _hdrWindow->removeEventFilter(this);
-    viewport()->removeEventFilter(this);
     _hdrSurface->removeEventFilter(this);
     _hdrSurface->clearRenderCallback();
     _hdrSurface->hide();
@@ -218,22 +255,21 @@ void GraphicsView::paintHdrSurface()
     const QSize size(qRound(_hdrSurface->width() * dpr), qRound(_hdrSurface->height() * dpr));
     if (size.isEmpty()) return;
     const QTransform imageToViewport = _imageItem->deviceTransform(viewportTransform());
-    const auto geometry = PreviewImage::Geometry(*_model);
+    const auto geometry = previewGeometry();
     QImage markers;
-    if (_model->highlightNonFinite()) {
+    const bool overlayRequired = _model->highlightNonFinite() || _cropEditing;
+    if (overlayRequired) {
         markers = QImage(size, QImage::Format_ARGB32_Premultiplied);
         if (!markers.isNull()) {
             markers.setDevicePixelRatio(dpr);
             markers.fill(Qt::transparent);
             QPainter painter(&markers);
-            const QRectF clip = imageToViewport.mapRect(geometry.visiblePixels)
-              .intersected(QRectF(viewport()->rect()));
-            AnomalyMarkers::draw(painter, *_model, imageToViewport, clip);
+            drawPreviewOverlay(painter, imageToViewport);
         }
     }
     if (!_hdrRenderer->render(_hdrSurface->winId(), size, dpr, *frame, imageToViewport,
       geometry.visiblePixels, _imageItem->transformationMode() == Qt::SmoothTransformation,
-      _checkerboard, markers, _model->highlightNonFinite())) {
+      _checkerboard, markers, overlayRequired)) {
         // Hide the failed native surface after this paint event, revealing SDR.
         queueHdrProbe();
     }
@@ -263,6 +299,8 @@ void GraphicsView::changeEvent(QEvent* event)
 
 void GraphicsView::setModel(const FramebufferModel* model)
 {
+    if (_cropEditing) emit cropEditingInvalidated();
+    endCropEditing();
     endProjectionGesture();
     if (_model) disconnect(_model, nullptr, this, nullptr);
     _model = model;
@@ -278,6 +316,17 @@ void GraphicsView::setModel(const FramebufferModel* model)
         emit queryPixelInfo(-1, -1);
     }
     if (!model) return;
+    connect(model, &FramebufferModel::previewCropChanged, this, [this] {
+        onImageLoaded();
+        updateViewport();
+        refreshPixelInfo();
+    });
+    connect(model, &FramebufferModel::projectionAboutToChange, this, [this] {
+        if (_cropEditing) emit cropEditingInvalidated();
+    });
+    connect(model, &FramebufferModel::previewModeAboutToChange, this, [this] {
+        if (_cropEditing) emit cropEditingInvalidated();
+    });
     connect(model, &FramebufferModel::anomalyMarkersChanged, this,
             [this] { updateViewport(); });
     connect(model, &FramebufferModel::readinessChanged, this,
@@ -299,13 +348,13 @@ void GraphicsView::setModel(const FramebufferModel* model)
 void GraphicsView::onImageLoaded()
 {
     if (!_model || !_model->isImageLoaded()) return;
-    const PreviewImage::Geometry geometry(*_model);
+    const auto geometry = previewGeometry();
     const qreal aspect = geometry.imageToScene.m11();
     _imageItem->setTransform(geometry.imageToScene);
     _imageItem->setTransformationMode(
       aspect == 1. ? Qt::FastTransformation : Qt::SmoothTransformation);
     _displayWindow = geometry.sceneWindow();
-    _displayClip->setRect(_displayWindow);
+    _displayClip->setRect(geometry.imageToScene.mapRect(geometry.visiblePixels));
     scene()->setSceneRect(_displayWindow);
     if (_imageWindow) {
         applyImageWindowZoom(_zoomLevel);
@@ -316,12 +365,15 @@ void GraphicsView::onImageLoaded()
         restoreViewState(_pendingState);
     } else
         autoscale();
+    centerCropCanvas();
 }
 
 void GraphicsView::onImageChanged()
 {
     if (_model) {
-        const PreviewImage::Geometry geometry(*_model);
+        if (_cropEditing && (_model->isProjected() || _model->getDisplayWindow() != _cropBounds))
+            emit cropEditingInvalidated();
+        const auto geometry = previewGeometry();
         if (_restorePending || _displayWindow != geometry.sceneWindow()) {
             auto state = viewState();
             const bool pending = _restorePending;
@@ -335,17 +387,188 @@ void GraphicsView::onImageChanged()
             if (!pending && !state.fit && !_imageWindow) restoreViewState(state);
         }
         _imageItem->setTransform(geometry.imageToScene);
+        _displayClip->setRect(geometry.imageToScene.mapRect(geometry.visiblePixels));
         _imageItem->setTransformationMode(geometry.imageToScene.isIdentity() ? Qt::FastTransformation : Qt::SmoothTransformation);
         _imageItem->setPixmap(QPixmap::fromImage(_model->getLoadedImage()));
+        centerCropCanvas();
     }
     updateHdrOutput();
     if (_hdrPainting) updateViewport();
     refreshPixelInfo();
 }
 
+PreviewImage::Geometry GraphicsView::previewGeometry() const
+{
+    return _model ? PreviewImage::Geometry(*_model, !_cropEditing)
+                  : PreviewImage::Geometry(QRect(), QRect(), 1.);
+}
+
+bool GraphicsView::beginCropEditing()
+{
+    if (_cropEditing || !_model || !_model->isFullPreviewReady() || _model->isProjected()) return false;
+    _cropBounds = _model->getDisplayWindow();
+    if (_cropBounds.isEmpty()) return false;
+    endProjectionGesture();
+    _beforeCropState = viewState();
+    _beforeCropHorizontalPolicy = horizontalScrollBarPolicy();
+    _beforeCropVerticalPolicy = verticalScrollBarPolicy();
+    _beforeCropAlignment = alignment();
+    _cropCandidate = _model->previewCrop().intersected(_cropBounds);
+    if (_cropCandidate.isEmpty()) _cropCandidate = _cropBounds;
+    _cropEditing = true;
+    _dragging = _rightClick = false;
+    endCropDrag();
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setAlignment(Qt::AlignCenter);
+    onImageLoaded();
+    centerCropCanvas();
+    updateViewport();
+    return true;
+}
+
+void GraphicsView::endCropEditing(bool restoreState)
+{
+    if (!_cropEditing) return;
+    _cropEditing = false;
+    _dragging = _rightClick = false;
+    endCropDrag();
+    setHorizontalScrollBarPolicy(_beforeCropHorizontalPolicy);
+    setVerticalScrollBarPolicy(_beforeCropVerticalPolicy);
+    setAlignment(_beforeCropAlignment);
+    onImageLoaded();
+    if (restoreState) restoreViewState(_beforeCropState);
+    updateViewport();
+    refreshPixelInfo();
+}
+
+void GraphicsView::setCropCandidate(const QRect& crop)
+{
+    if (!_cropEditing || crop.isEmpty() || !_cropBounds.contains(crop) || crop == _cropCandidate) return;
+    _cropCandidate = crop;
+    updateViewport();
+    emit cropCandidateChanged(crop);
+}
+
+QRectF GraphicsView::cropFrame(const QTransform& imageToViewport) const
+{
+    const QPoint origin = _model->previewDataWindow().topLeft();
+    return imageToViewport.mapRect(QRectF(double(_cropCandidate.x()) - origin.x(),
+                                         double(_cropCandidate.y()) - origin.y(),
+                                         _cropCandidate.width(), _cropCandidate.height()));
+}
+
+int GraphicsView::cropPartAt(const QPointF& position) const
+{
+    if (!_cropEditing || !_model || !QRectF(viewport()->rect()).contains(position)) return CropNone;
+    const QRectF frame = cropFrame(_imageItem->deviceTransform(viewportTransform()));
+    const auto handles = cropHandles(frame);
+    int part = CropNone;
+    double closest = std::numeric_limits<double>::infinity();
+    auto consider = [&](int candidate, double distance) {
+        if (distance <= cropHitTolerance * cropHitTolerance && distance < closest) {
+            closest = distance;
+            part = candidate;
+        }
+    };
+    // A painted handle wins over its adjacent border. Overlapping handles use
+    // the nearest center, with corners first on exact ties.
+    for (const auto& handle : handles)
+        if (cropHandleRect(handle.position).contains(position))
+            consider(handle.part, squaredDistance(position, handle.position));
+    if (part != CropNone) return part;
+    for (const auto& handle : handles)
+        consider(handle.part, squaredDistance(position, handle.position));
+    const double x = qBound(frame.left(), position.x(), frame.right());
+    const double y = qBound(frame.top(), position.y(), frame.bottom());
+    consider(CropTop, squaredDistance(position, QPointF(x, frame.top())));
+    consider(CropRight, squaredDistance(position, QPointF(frame.right(), y)));
+    consider(CropBottom, squaredDistance(position, QPointF(x, frame.bottom())));
+    consider(CropLeft, squaredDistance(position, QPointF(frame.left(), y)));
+    if (part != CropNone) return part;
+    return frame.contains(position) ? CropMove : CropNone;
+}
+
+void GraphicsView::updateCropCursor(const QPointF& position)
+{
+    const int part = _cropDragPart != CropNone ? _cropDragPart : cropPartAt(position);
+    switch (part) {
+        case CropMove:
+            setCursor(_cropDragPart == CropMove ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
+            break;
+        case CropLeft:
+        case CropRight: setCursor(Qt::SizeHorCursor); break;
+        case CropTop:
+        case CropBottom: setCursor(Qt::SizeVerCursor); break;
+        case CropLeft | CropTop:
+        case CropRight | CropBottom: setCursor(Qt::SizeFDiagCursor); break;
+        case CropRight | CropTop:
+        case CropLeft | CropBottom: setCursor(Qt::SizeBDiagCursor); break;
+        default: unsetCursor(); break;
+    }
+}
+
+void GraphicsView::beginCropDrag(const QPointF& position)
+{
+    endCropDrag();
+    const int part = cropPartAt(position);
+    if (part == CropNone) return;
+    bool invertible = false;
+    _cropDragViewportToImage = _imageItem->deviceTransform(viewportTransform()).inverted(&invertible);
+    if (!invertible) return;
+    _cropDragStart = _cropDragViewportToImage.map(position);
+    if (!std::isfinite(_cropDragStart.x()) || !std::isfinite(_cropDragStart.y())) return;
+    _cropDragInitial = _cropCandidate;
+    _cropDragPart = part;
+    updateCropCursor(position);
+}
+
+void GraphicsView::updateCropDrag(const QPointF& position)
+{
+    if (!_cropEditing || _cropDragPart == CropNone) return;
+    const QPointF delta = _cropDragViewportToImage.map(position) - _cropDragStart;
+    if (!std::isfinite(delta.x()) || !std::isfinite(delta.y())) return;
+    // Clamp before integer conversion; no valid edit needs more than a canvas
+    // width/height of displacement. Ends remain exclusive in wide integers.
+    const qint64 dx = qint64(std::round(qBound(-double(_cropBounds.width()), delta.x(), double(_cropBounds.width()))));
+    const qint64 dy = qint64(std::round(qBound(-double(_cropBounds.height()), delta.y(), double(_cropBounds.height()))));
+    qint64 left = _cropDragInitial.x(), top = _cropDragInitial.y();
+    qint64 right = left + _cropDragInitial.width(), bottom = top + _cropDragInitial.height();
+    const qint64 minX = _cropBounds.x(), minY = _cropBounds.y();
+    const qint64 maxX = minX + _cropBounds.width(), maxY = minY + _cropBounds.height();
+    if (_cropDragPart == CropMove) {
+        const qint64 moveX = qBound(minX - left, dx, maxX - right);
+        const qint64 moveY = qBound(minY - top, dy, maxY - bottom);
+        left += moveX; right += moveX;
+        top += moveY; bottom += moveY;
+    } else {
+        if (_cropDragPart & CropLeft) left = qBound(minX, left + dx, right - 1);
+        if (_cropDragPart & CropRight) right = qBound(left + 1, right + dx, maxX);
+        if (_cropDragPart & CropTop) top = qBound(minY, top + dy, bottom - 1);
+        if (_cropDragPart & CropBottom) bottom = qBound(top + 1, bottom + dy, maxY);
+    }
+    setCropCandidate(QRect(QPoint(int(left), int(top)), QPoint(int(right - 1), int(bottom - 1))));
+}
+
+void GraphicsView::endCropDrag()
+{
+    _cropDragPart = CropNone;
+    unsetCursor();
+}
+
+void GraphicsView::centerCropCanvas()
+{
+    if (!_cropEditing || !_model || _centeringCrop) return;
+    QScopedValueRollback<bool> centering(_centeringCrop, true);
+    const QRectF canvas = previewGeometry().sceneWindow();
+    if (!canvas.isEmpty()) centerOn(canvas.center());
+    updateViewport();
+}
+
 void GraphicsView::setZoomLevel(double zoom)
 {
     if (!_model || !_model->isImageLoaded() || !std::isfinite(zoom)) return;
+    if (_cropEditing) endCropDrag();
     if (_imageWindow) {
         emit imageWindowZoomRequested(zoom);
         return;
@@ -354,7 +577,8 @@ void GraphicsView::setZoomLevel(double zoom)
     _zoomLevel           = qBound(0.01, zoom, 64.);
     _autoscale           = false;
     setTransform(QTransform::fromScale(_zoomLevel, _zoomLevel));
-    centerOn(center);
+    if (_cropEditing) centerCropCanvas();
+    else centerOn(center);
     updateViewport();
     emit zoomLevelChanged(_zoomLevel);
 }
@@ -368,6 +592,7 @@ void GraphicsView::zoomOut()
 }
 void GraphicsView::autoscale()
 {
+    if (_cropEditing) endCropDrag();
     if (_imageWindow) {
         emit imageWindowZoomRequested(0.);
         return;
@@ -376,6 +601,7 @@ void GraphicsView::autoscale()
     fitInView(_displayWindow, Qt::KeepAspectRatio);
     _zoomLevel = transform().m11();
     _autoscale = true;
+    centerCropCanvas();
     updateViewport();
     emit zoomLevelChanged(_zoomLevel);
 }
@@ -395,9 +621,11 @@ void GraphicsView::setImageWindowMode()
 void GraphicsView::applyImageWindowZoom(double zoom)
 {
     if (!_imageWindow || !std::isfinite(zoom) || zoom <= 0.) return;
+    if (_cropEditing) endCropDrag();
     _zoomLevel = zoom;
     setTransform(QTransform::fromScale(zoom, zoom));
-    centerOn(_displayWindow.center());
+    if (_cropEditing) centerCropCanvas();
+    else centerOn(_displayWindow.center());
     updateViewport();
     emit zoomLevelChanged(zoom);
     refreshPixelInfo();
@@ -422,7 +650,8 @@ void GraphicsView::restoreViewState(const ViewState& state)
         autoscale();
     else {
         setZoomLevel(state.zoom);
-        centerOn(state.center);
+        if (_cropEditing) centerCropCanvas();
+        else centerOn(state.center);
     }
 }
 
@@ -437,17 +666,26 @@ QPoint wheelPosition(const QWheelEvent* event) {
     return event->pos();
 #endif
 }
+QPointF mousePosition(const QMouseEvent* event) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return event->position();
+#else
+    return event->localPos();
+#endif
+}
 }
 
 void GraphicsView::zoomWheel(double steps, const QPoint& anchor)
 {
+    if (_cropEditing) endCropDrag();
     if (_imageWindow) {
         emit imageWindowZoomRequested(_zoomLevel * std::pow(1.1, qBound(-100., steps, 100.)));
         return;
     }
     const QPointF before = mapToScene(anchor);
     setZoomLevel(_zoomLevel * std::pow(1.1, qBound(-100., steps, 100.)));
-    centerOn(mapToScene(viewport()->rect().center()) + before - mapToScene(anchor));
+    if (!_cropEditing)
+        centerOn(mapToScene(viewport()->rect().center()) + before - mapToScene(anchor));
 }
 
 void GraphicsView::watchOutsideZoom(QWidget* area, QLayout* region)
@@ -459,6 +697,8 @@ void GraphicsView::watchOutsideZoom(QWidget* area, QLayout* region)
 
 bool GraphicsView::eventFilter(QObject* object, QEvent* event)
 {
+    if (_cropEditing && object == viewport() && event->type() == QEvent::UngrabMouse)
+        endCropDrag();
 #ifdef Q_OS_WIN
     if (object == viewport() && event->type() == QEvent::Resize) {
         _hdrSurface->setGeometry(viewport()->rect());
@@ -523,12 +763,17 @@ void GraphicsView::endProjectionGesture()
 
 void GraphicsView::focusOutEvent(QFocusEvent* event)
 {
+    if (_cropEditing) endCropDrag();
     endProjectionGesture();
     QGraphicsView::focusOutEvent(event);
 }
 
 void GraphicsView::hideEvent(QHideEvent* event)
 {
+    if (_cropEditing) {
+        endCropDrag();
+        emit cropEditingInvalidated();
+    }
 #ifdef Q_OS_WIN
     _hdrTimer.stop();
     _hdrSurface->hide();
@@ -543,14 +788,76 @@ void GraphicsView::showEvent(QShowEvent* event)
     updateHdrOutput();
 }
 
+void GraphicsView::setCropControls(CropControls* controls)
+{
+    if (_cropControls == controls) return;
+    if (_cropControls) {
+        disconnect(_cropControls, nullptr, this, nullptr);
+        _cropControls->hide();
+        _cropControls.clear();
+        setMinimumWidth(_beforeCropMinimumWidth);
+        setViewportMargins(0, 0, 0, 0);
+    }
+    if (!controls) return;
+    _beforeCropMinimumWidth = minimumWidth();
+    _cropControls = controls;
+    controls->setParent(this);
+    connect(controls, &CropControls::metricsChanged, this, &GraphicsView::updateCropControlsGeometry);
+    updateCropControlsGeometry();
+    controls->show();
+}
+
+int GraphicsView::cropControlsHeightForWidth(int width) const
+{
+    return _cropControls ? _cropControls->heightForWidth(qMax(0, width - 2 * frameWidth())) : 0;
+}
+
+void GraphicsView::updateCropControlsGeometry()
+{
+    if (!_cropControls || _updatingCropControls) return;
+    const int previousHeight = viewportMargins().top();
+    const int previousMinimumWidth = minimumWidth();
+    {
+        QScopedValueRollback<bool> updating(_updatingCropControls, true);
+        setMinimumWidth(qMax(_beforeCropMinimumWidth,
+                            _cropControls->minimumSizeHint().width() + 2 * frameWidth()));
+        const QRect area = contentsRect();
+        const int height = _cropControls->heightForWidth(area.width());
+        _cropControls->setGeometry(area.x(), area.y(), area.width(), height);
+        // Reserve space outside the viewport, including its native HDR surface.
+        if (viewportMargins().top() != height) setViewportMargins(0, height, 0, 0);
+    }
+    if (previousHeight != viewportMargins().top() || previousMinimumWidth != minimumWidth())
+        emit cropControlsSizeChanged();
+    centerCropCanvas();
+}
+
 void GraphicsView::resizeEvent(QResizeEvent* event)
 {
+    if (_cropEditing) endCropDrag();
     QGraphicsView::resizeEvent(event);
+    updateCropControlsGeometry();
     if (_hdrRequested) queueHdrProbe();
     if (_autoscale) autoscale();
+    centerCropCanvas();
 }
 void GraphicsView::keyPressEvent(QKeyEvent* event)
 {
+    if (_cropEditing) {
+        switch (event->key()) {
+            case Qt::Key_Left:
+            case Qt::Key_Right:
+            case Qt::Key_Up:
+            case Qt::Key_Down:
+            case Qt::Key_PageUp:
+            case Qt::Key_PageDown:
+            case Qt::Key_Home:
+            case Qt::Key_End:
+                event->accept();
+                return;
+            default: break;
+        }
+    }
     if (
       event->modifiers() == Qt::NoModifier
       || event->modifiers() == Qt::ShiftModifier) {
@@ -579,7 +886,13 @@ void GraphicsView::keyPressEvent(QKeyEvent* event)
 }
 void GraphicsView::mousePressEvent(QMouseEvent* event)
 {
-    _rightClick = event->button() == Qt::RightButton
+    if (_cropEditing) {
+        setFocus(Qt::MouseFocusReason);
+        if (event->button() == Qt::LeftButton) beginCropDrag(mousePosition(event));
+        event->accept();
+        return;
+    }
+    _rightClick = !_cropEditing && event->button() == Qt::RightButton
                   && event->modifiers() == Qt::NoModifier && imageContains(event->pos());
     if (_rightClick) {
         _rightPress = event->pos();
@@ -616,7 +929,12 @@ bool GraphicsView::imageContains(const QPoint& position) const
 
 void GraphicsView::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
+    if (_cropEditing) {
+        endCropDrag();
+        event->accept();
+        return;
+    }
+    if (!_cropEditing && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
         && imageContains(event->pos())) {
         endProjectionGesture();
         _dragging = _rightClick = false;
@@ -636,6 +954,16 @@ void GraphicsView::contextMenuEvent(QContextMenuEvent* event)
 void GraphicsView::mouseMoveEvent(QMouseEvent* event)
 {
     if (!_model || !_model->isImageLoaded()) return;
+    if (_cropEditing) {
+        if (_cropDragPart != CropNone) {
+            if (event->buttons() & Qt::LeftButton) updateCropDrag(mousePosition(event));
+            else endCropDrag();
+        }
+        updateCropCursor(mousePosition(event));
+        queryPixelAt(event->pos());
+        event->accept();
+        return;
+    }
     if (_rightClick && (event->pos() - _rightPress).manhattanLength()
                        >= QApplication::startDragDistance())
         _rightClick = false;
@@ -651,7 +979,7 @@ void GraphicsView::mouseMoveEvent(QMouseEvent* event)
             const_cast<FramebufferModel*>(_model.data())->updateProjectionInteraction(state);
             return;
         }
-        if (_imageWindow) {
+        if (_imageWindow && !_cropEditing) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             const QPoint globalPosition = event->globalPosition().toPoint();
 #else
@@ -678,7 +1006,7 @@ void GraphicsView::queryPixelAt(const QPoint& position)
         return;
     }
     const QPointF pixel = _imageItem->mapFromScene(mapToScene(position));
-    const QRectF visible = PreviewImage::Geometry(*_model).visiblePixels;
+    const QRectF visible = previewGeometry().visiblePixels;
     if (!std::isfinite(pixel.x()) || !std::isfinite(pixel.y())
         || visible.isEmpty() || pixel.x() < visible.left() || pixel.y() < visible.top()
         || pixel.x() >= visible.right() || pixel.y() >= visible.bottom()) {
@@ -699,8 +1027,18 @@ void GraphicsView::refreshPixelInfo()
 }
 void GraphicsView::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (_cropEditing) {
+        if (event->button() == Qt::LeftButton) {
+            updateCropDrag(mousePosition(event));
+            endCropDrag();
+        }
+        updateCropCursor(mousePosition(event));
+        refreshPixelInfo();
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::RightButton) {
-        const bool reset = _rightClick && event->modifiers() == Qt::NoModifier
+        const bool reset = !_cropEditing && _rightClick && event->modifiers() == Qt::NoModifier
                            && imageContains(event->pos())
                            && (event->pos() - _rightPress).manhattanLength()
                                 < QApplication::startDragDistance();
@@ -721,6 +1059,7 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent* event)
 }
 void GraphicsView::leaveEvent(QEvent* event)
 {
+    if (_cropEditing && _cropDragPart == CropNone) unsetCursor();
     emit queryPixelInfo(-1, -1);
     QGraphicsView::leaveEvent(event);
 }
@@ -760,16 +1099,43 @@ void GraphicsView::drawForeground(QPainter* painter, const QRectF&)
 {
     if (!_model || !_model->isImageLoaded()) return;
     const QTransform imageToViewport = _imageItem->deviceTransform(viewportTransform());
-    const QRectF clip = imageToViewport.mapRect(PreviewImage::Geometry(*_model).visiblePixels)
-        .intersected(QRectF(viewport()->rect()));
     painter->save();
     painter->resetTransform();
-    AnomalyMarkers::draw(*painter, *_model, imageToViewport, clip);
+    drawPreviewOverlay(*painter, imageToViewport);
     painter->restore();
+}
+
+void GraphicsView::drawPreviewOverlay(QPainter& painter, const QTransform& imageToViewport)
+{
+    const auto geometry = previewGeometry();
+    const QRectF viewportRect(viewport()->rect());
+    const QRectF clip = imageToViewport.mapRect(geometry.visiblePixels).intersected(viewportRect);
+    if (_model->highlightNonFinite())
+        AnomalyMarkers::draw(painter, _model->anomalyRegions(), geometry.visiblePixels,
+                             _model->pixelCoverage(), imageToViewport, clip);
+    if (!_cropEditing) return;
+    const QRectF frame = cropFrame(imageToViewport);
+    QPainterPath mask;
+    mask.addRect(viewportRect);
+    mask.addRect(frame);
+    mask.setFillRule(Qt::OddEvenFill);
+    painter.save();
+    painter.setClipRect(viewportRect);
+    painter.fillPath(mask, QColor(0, 0, 0, 100));
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(Qt::black, 3.));
+    painter.drawRect(frame);
+    painter.setPen(QPen(Qt::white, 1.));
+    painter.drawRect(frame);
+    painter.setPen(QPen(Qt::black, 1.));
+    painter.setBrush(Qt::white);
+    for (const auto& handle : cropHandles(frame)) painter.drawRect(cropHandleRect(handle.position));
+    painter.restore();
 }
 
 void GraphicsView::scrollContentsBy(int dx, int dy)
 {
     QGraphicsView::scrollContentsBy(dx, dy);
+    centerCropCanvas();
     updateViewport();   // The checkerboard is anchored to viewport pixels.
 }
