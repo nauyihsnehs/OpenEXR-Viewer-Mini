@@ -68,7 +68,8 @@ dimensions remain unchanged by preview resolution levels or projections.
 | F5 / Esc | Refresh / quit |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous file tab |
 | Ctrl+C / Ctrl+Shift+C | Copy at up to 1024 pixels wide / full-size copy |
-| C | Edit the shared preview crop using pixel coordinates |
+| C | Edit the shared crop with the mouse |
+| Enter / Esc during Crop | Apply / cancel the crop |
 | Wheel; + / - | Zoom |
 | 0 / 1; zoom percentage button | Fit / 100%; toggle Fit and 100% |
 | Left or middle drag | Pan in the complete workspace; see projection exceptions below |
@@ -163,13 +164,11 @@ the full source windows.
 
 ### Crop
 
-**View > Crop** or the toolbar crop button (C) shows an embedded control bar
-above the image, with X, Y, W (Width) and H (Height) fields, Reset, Cancel and
-Apply. It reserves its own space and wraps in narrow views. The image shows its
-complete native canvas while editing. Drag inside the rectangle with the left
-mouse button to move it; drag a border or one of the eight handles to resize it.
-Resizing fixes the opposite edge or corner. Mouse and numeric changes immediately
-update the rectangle, pixel controls and shaded outside area.
+**View > Crop** or the toolbar crop button (C) shows the crop frame on the
+complete native canvas. Drag inside the rectangle with the left mouse button
+to move it; drag a border or one of the eight handles to resize it. Resizing
+fixes the opposite edge or corner. Changes immediately update the rectangle
+and shaded outside area.
 The image stays centered while editing, including in minimal view. Dragging
 outside the frame, middle-button dragging and keyboard scrolling cannot pan it
 or move the minimal window. The wheel and zoom commands scale around the complete
@@ -179,13 +178,12 @@ an existing crop is restricted to the current canvas for editing. If it has no
 intersection, editing starts with the full current canvas.
 
 Coordinates are absolute image pixels, including negative/nonzero origins.
-Controls step by one pixel. Both mouse and numeric edits keep the rectangle inside
-the current Display Window, with a minimum size of 1×1. Dragging past the opposite
-edge stops at that minimum; dragging outside the canvas stops at its boundary.
-Changing X/Y preserves size; changing Width/Height preserves the top-left corner.
+Mouse edits snap to integer pixels and keep the rectangle inside the current
+Display Window, with a minimum size of 1×1. Dragging past the opposite edge stops
+at that minimum; dragging outside the canvas stops at its boundary.
 Shrink a full-canvas rectangle before moving it. Only the displayed frame is
 adjusted; dragging outside it does not create another selection.
-**Apply** or Enter commits; **Cancel** or Esc restores the previous crop and view.
+Enter commits; Esc restores the previous crop and view.
 Esc does not quit while editing. Copy/export, right-click color reset and
 double-click mode switching pause during editing. The editor border, handles and
 shading are never output pixels.
@@ -199,8 +197,7 @@ at full output size. **Layered Source**, Exposure Bracket and Projection exports
 keep their existing ranges. Reset Crop before Active Source export to save the
 complete source. The open source data remains intact.
 
-**View > Reset Crop**, also available in the crop controls, restores complete
-previews. Crop is available only in the
+**View > Reset Crop** restores complete previews. Crop is available only in the
 native view; projected views temporarily ignore it, and returning to native
 restores it. Color/depth changes and refresh preserve the applied crop. Switching
 file, preview or view mode, or starting refresh/level preparation, cancels pending

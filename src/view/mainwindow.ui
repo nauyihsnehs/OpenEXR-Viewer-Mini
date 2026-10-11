@@ -86,7 +86,7 @@
    <property name="checkable"><bool>true</bool></property>
    <property name="text"><string>Crop</string></property>
    <property name="shortcut"><string>C</string></property>
-   <property name="toolTip"><string>Drag the crop frame to move it, or its edges and corners to resize it. The image stays centered; use the wheel to zoom and the pixel controls for precision.</string></property>
+   <property name="toolTip"><string>Drag the crop frame to move it, or its edges and corners to resize it. The image stays centered; use the wheel to zoom. Enter applies; Esc cancels.</string></property>
   </action>
   <action name="action_ResetCrop">
    <property name="enabled"><bool>false</bool></property>

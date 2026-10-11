@@ -68,7 +68,6 @@ class QMoveEvent;
 class QShowEvent;
 class HdrRenderer;
 class MinimalImageWidget;
-class CropControls;
 class QActionGroup;
 class QMenu;
 #ifdef _WIN32
@@ -187,7 +186,6 @@ class MainWindow: public QMainWindow
     bool isTitleBarDragArea(const QPoint& pos) const;
 
     Ui::MainWindow* ui;
-    QPointer<CropControls> m_cropControls;
     QPointer<GraphicsView> m_cropView;
     QPointer<ImageFileWidget> m_cropDocument;
     QPointer<const FramebufferModel> m_cropModel;

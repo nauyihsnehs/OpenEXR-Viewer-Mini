@@ -207,20 +207,17 @@ Preserve these boundaries when editing:
   saving waits for the required render quality; raw saving retains source values.
 - Native preview crops belong to the document, in absolute pixels at its committed
   level. Models receive the shared rectangle; preview geometry clips each Part to
-  its original windows and retains transparent gaps. `CropControls` lives above
-  the viewport in reserved space, so it also stays clear of the native HDR
-  surface. Mouse crop gestures use the inverse image-to-viewport transform and
-  exclusive pixel ends in wide integers; the same handle geometry is used for
-  hit testing and SDR/HDR painting. Candidate changes synchronize the pixel
-  controls with blocked feedback signals. Their widths are measured against the
-  full canvas range. During editing, the complete native canvas stays centered,
-  scrolling and image/window dragging are blocked, and zoom ignores mouse anchors.
+  its original windows and retains transparent gaps. Mouse crop gestures use
+  the inverse image-to-viewport transform and exclusive pixel ends in wide integers;
+  the same handle geometry is used for hit testing and SDR/HDR painting. During
+  editing, the complete native canvas stays centered, scrolling and image/window
+  dragging are blocked, and zoom ignores mouse anchors.
   Navigation settings are restored on exit; cancellation restores the prior view.
-  Minimal window sizing includes the controls' wrapped height. Preview snapshots
-  and Active Source export capture the applied crop. Active EXR restricts source
-  pixels/windows, including original Deep sample rows; Active HDR emits the crop
-  canvas with black gaps. Unaligned sampled EXR crops expand affected channels
-  to 1x1 sampling. Only a successful level commit clears the document crop.
+  Enter applies the candidate rectangle; Esc cancels without quitting.
+  Preview snapshots and Active Source export capture the applied crop. Active EXR
+  restricts source pixels/windows, including original Deep sample rows; Active HDR
+  emits the crop canvas with black gaps. Unaligned sampled EXR crops expand affected
+  channels to 1x1 sampling. Only a successful level commit clears the document crop.
   Projected previews and Layered Source/conversion/bracket outputs ignore it.
 - Flat EXR output slices match the header's HALF/FLOAT type. HALF output owns
   converted samples through each write; FLOAT binds the existing source buffer.
@@ -257,10 +254,10 @@ EXR/HDR output. Check HALF/FLOAT with ZIP/PIZ and uncompressed output, arbitrary
 YC crop alignment, native Deep samples/counts at cropped origins, empty-source
 crop errors, and unchanged full Layered Source output. Check centered wheel/keyboard
 zoom with the pointer away from the center,
-blocked pan/window drag and scrolling, viewport/control-bar resizing, interrupted
-gestures, and restored navigation on exit. Also check Enter/Esc with focus in
-controls or image, cancelled edits on source/view changes, refresh and
-failed/successful level commits, and SDR/HDR plus minimal view.
+blocked pan/window drag and scrolling, viewport resizing, interrupted
+gestures, and restored navigation on exit. Also check Enter/Esc, cancelled edits
+on source/view changes, refresh and failed/successful level commits, and SDR/HDR
+plus minimal view.
 
 Pending build checks cover first-time dependency acquisition, incremental rebuilds,
 rebuilding after deleting `build`, builds with and without Shell, cached empty and

@@ -13,7 +13,7 @@ metadata and HDR values. Built with Qt Widgets and OpenEXR; derived from
 - View stored Mipmap/Ripmap levels, stereo pairs, Deep Scanline depth ranges and
   environment projections.
 - Switch between the complete workspace and a compact image window.
-- Drag a shared crop across layers and channels, with pixel controls for precision; copy previews or export PNG/JPEG, source EXR/HDR, exposure brackets and projection conversions.
+- Drag a shared crop across layers and channels; copy previews or export PNG/JPEG, source EXR/HDR, exposure brackets and projection conversions.
 - On Windows, present floating-point HDR and optionally integrate with Explorer.
 
 ## Status and platforms

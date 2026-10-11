@@ -31,7 +31,6 @@
  */
 
 #include "GraphicsView.h"
-#include "CropControls.h"
 #include "FileDrop.h"
 #include <util/AnomalyMarkers.h>
 #include <util/PreviewImage.h>
@@ -422,8 +421,6 @@ bool GraphicsView::beginCropEditing()
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setAlignment(Qt::AlignCenter);
     onImageLoaded();
-    centerCropCanvas();
-    updateViewport();
     return true;
 }
 
@@ -447,7 +444,6 @@ void GraphicsView::setCropCandidate(const QRect& crop)
     if (!_cropEditing || crop.isEmpty() || !_cropBounds.contains(crop) || crop == _cropCandidate) return;
     _cropCandidate = crop;
     updateViewport();
-    emit cropCandidateChanged(crop);
 }
 
 QRectF GraphicsView::cropFrame(const QTransform& imageToViewport) const
@@ -788,55 +784,10 @@ void GraphicsView::showEvent(QShowEvent* event)
     updateHdrOutput();
 }
 
-void GraphicsView::setCropControls(CropControls* controls)
-{
-    if (_cropControls == controls) return;
-    if (_cropControls) {
-        disconnect(_cropControls, nullptr, this, nullptr);
-        _cropControls->hide();
-        _cropControls.clear();
-        setMinimumWidth(_beforeCropMinimumWidth);
-        setViewportMargins(0, 0, 0, 0);
-    }
-    if (!controls) return;
-    _beforeCropMinimumWidth = minimumWidth();
-    _cropControls = controls;
-    controls->setParent(this);
-    connect(controls, &CropControls::metricsChanged, this, &GraphicsView::updateCropControlsGeometry);
-    updateCropControlsGeometry();
-    controls->show();
-}
-
-int GraphicsView::cropControlsHeightForWidth(int width) const
-{
-    return _cropControls ? _cropControls->heightForWidth(qMax(0, width - 2 * frameWidth())) : 0;
-}
-
-void GraphicsView::updateCropControlsGeometry()
-{
-    if (!_cropControls || _updatingCropControls) return;
-    const int previousHeight = viewportMargins().top();
-    const int previousMinimumWidth = minimumWidth();
-    {
-        QScopedValueRollback<bool> updating(_updatingCropControls, true);
-        setMinimumWidth(qMax(_beforeCropMinimumWidth,
-                            _cropControls->minimumSizeHint().width() + 2 * frameWidth()));
-        const QRect area = contentsRect();
-        const int height = _cropControls->heightForWidth(area.width());
-        _cropControls->setGeometry(area.x(), area.y(), area.width(), height);
-        // Reserve space outside the viewport, including its native HDR surface.
-        if (viewportMargins().top() != height) setViewportMargins(0, height, 0, 0);
-    }
-    if (previousHeight != viewportMargins().top() || previousMinimumWidth != minimumWidth())
-        emit cropControlsSizeChanged();
-    centerCropCanvas();
-}
-
 void GraphicsView::resizeEvent(QResizeEvent* event)
 {
     if (_cropEditing) endCropDrag();
     QGraphicsView::resizeEvent(event);
-    updateCropControlsGeometry();
     if (_hdrRequested) queueHdrProbe();
     if (_autoscale) autoscale();
     centerCropCanvas();
@@ -892,7 +843,7 @@ void GraphicsView::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    _rightClick = !_cropEditing && event->button() == Qt::RightButton
+    _rightClick = event->button() == Qt::RightButton
                   && event->modifiers() == Qt::NoModifier && imageContains(event->pos());
     if (_rightClick) {
         _rightPress = event->pos();
@@ -934,7 +885,7 @@ void GraphicsView::mouseDoubleClickEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (!_cropEditing && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
         && imageContains(event->pos())) {
         endProjectionGesture();
         _dragging = _rightClick = false;
@@ -979,7 +930,7 @@ void GraphicsView::mouseMoveEvent(QMouseEvent* event)
             const_cast<FramebufferModel*>(_model.data())->updateProjectionInteraction(state);
             return;
         }
-        if (_imageWindow && !_cropEditing) {
+        if (_imageWindow) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             const QPoint globalPosition = event->globalPosition().toPoint();
 #else
@@ -1038,7 +989,7 @@ void GraphicsView::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     if (event->button() == Qt::RightButton) {
-        const bool reset = !_cropEditing && _rightClick && event->modifiers() == Qt::NoModifier
+        const bool reset = _rightClick && event->modifiers() == Qt::NoModifier
                            && imageContains(event->pos())
                            && (event->pos() - _rightPress).manhattanLength()
                                 < QApplication::startDragDistance();

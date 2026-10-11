@@ -36,7 +36,6 @@
 #include "ViewerIcons.h"
 #include "FramebufferInfo.h"
 #include "MinimalImageWidget.h"
-#include "CropControls.h"
 #include "RGBFramebufferWidget.h"
 #include <util/PreviewImage.h>
 #include <OpenEXR/ImfTileDescription.h>
@@ -425,14 +424,14 @@ MainWindow::MainWindow(QWidget* parent)
     m_applyCropAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     m_applyCropAction->setShortcuts({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
     m_applyCropAction->setEnabled(false);
-    connect(m_applyCropAction, &QAction::triggered, this, [this] {
-        if (m_cropControls) m_cropControls->applyCrop();
-    });
+    connect(m_applyCropAction, &QAction::triggered, this, [this] { finishCropEditing(true); });
+    addAction(m_applyCropAction);
     m_cancelCropAction = new QAction(tr("Cancel Crop"), this);
     m_cancelCropAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     m_cancelCropAction->setShortcut(QKeySequence(Qt::Key_Escape));
     m_cancelCropAction->setEnabled(false);
     connect(m_cancelCropAction, &QAction::triggered, this, [this] { finishCropEditing(); });
+    addAction(m_cancelCropAction);
     setAcceptDrops(true);
 
     m_openFileTabs->setMovable(true);
@@ -949,29 +948,12 @@ void MainWindow::on_action_Crop_triggered()
     m_cropView = view;
     m_cropDocument = document;
     m_cropModel = model;
-    if (!m_cropControls) {
-        m_cropControls = new CropControls(view);
-        connect(m_cropControls, &CropControls::cropAdjusted, this, [this](const QRect& crop) {
-            if (m_cropView) m_cropView->setCropCandidate(crop);
-        });
-        connect(m_cropControls, &CropControls::applyRequested, this, [this] { finishCropEditing(true); });
-        connect(m_cropControls, &CropControls::resetRequested, this, &MainWindow::on_action_ResetCrop_triggered);
-        connect(m_cropControls, &CropControls::cancelRequested, this, [this] { finishCropEditing(); });
-    }
     m_cropConnections.append(connect(view, &GraphicsView::cropEditingInvalidated,
                                       this, [this] { finishCropEditing(); }));
     m_cropConnections.append(connect(model, &QObject::destroyed,
                                       this, [this] { finishCropEditing(); }));
     m_cropConnections.append(connect(document, &QObject::destroyed,
                                       this, [this] { finishCropEditing(); }));
-    m_cropConnections.append(connect(view, &GraphicsView::cropCandidateChanged, this, [this](const QRect& crop) {
-        if (m_cropControls && m_cropModel) m_cropControls->setCrop(m_cropModel->getDisplayWindow(), crop);
-    }));
-    m_cropControls->setCrop(model->getDisplayWindow(), view->cropCandidate());
-    view->setCropControls(m_cropControls);
-    m_cropConnections.append(connect(view, &GraphicsView::cropControlsSizeChanged, this, [this] {
-        if (m_minimalView && m_cropView) resizeMinimalView(m_cropView->viewState().zoom);
-    }));
     ui->action_Quit->setShortcut(QKeySequence());
     m_applyCropAction->setEnabled(true);
     m_cancelCropAction->setEnabled(true);
@@ -996,8 +978,6 @@ void MainWindow::finishCropEditing(bool apply)
     m_cropModel.clear();
     for (const auto& connection : m_cropConnections) disconnect(connection);
     m_cropConnections.clear();
-    if (view) view->setCropControls(nullptr);
-    else if (m_cropControls) m_cropControls->hide();
     m_applyCropAction->setEnabled(false);
     m_cancelCropAction->setEnabled(false);
     ui->action_Quit->setShortcut(QKeySequence(Qt::Key_Escape));
@@ -1089,7 +1069,7 @@ void MainWindow::updateShowActions()
     ui->action_Crop->setChecked(editingCrop);
     ui->action_Crop->setToolTip(model && model->isProjected()
         ? tr("Crop is available in the native view. Return to it to restore the shared crop.")
-        : tr("Drag the crop frame to move it, or its edges and corners to resize it. The image stays centered; the wheel zooms. Use the pixel controls for precision. All layers share the crop. (C)"));
+        : tr("Drag the crop frame to move it, or its edges and corners to resize it. The image stays centered; the wheel zooms. Enter applies; Esc cancels. All layers share the crop. (C)"));
     ui->action_ResetCrop->setEnabled(widget && !widget->isRefreshInProgress() && !widget->cropRect().isEmpty());
     if (m_projectionMenu) {
         const bool enabled = model && model->isImageLoaded() && model->environmentSource().available();
@@ -1394,9 +1374,6 @@ void MainWindow::bindMinimalModel(const FramebufferModel* model)
                                         this, [this] {
         if (m_minimalView) resizeMinimalView(m_minimalPage->view()->viewState().zoom);
     }));
-    m_minimalConnections.append(connect(model, &FramebufferModel::previewCropChanged, this, [this] {
-        if (m_minimalView) resizeMinimalView(0.);
-    }));
 }
 
 void MainWindow::leaveMinimalView()
@@ -1451,23 +1428,11 @@ void MainWindow::resizeMinimalView(double zoom)
                                 qMax(1, available.height() - footer) / imageHeight);
     if (maximum <= 0.) return;
     zoom = zoom <= 0. ? maximum : qBound(qMin(0.01, maximum), zoom, maximum);
-    const int controlWidth = qMin(available.width(),
-                                 qMax(m_minimalPage->minimumControlWidth(), view->minimumWidth()));
-    int width = 0, controlsHeight = 0;
-    // Reducing zoom can wrap the controls into a second or third row.
-    for (int pass = 0; pass < 3; ++pass) {
-        width = qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width());
-        controlsHeight = view->cropControlsHeightForWidth(width);
-        const double limit = qMax(1, available.height() - footer - controlsHeight) / imageHeight;
-        if (zoom <= limit) break;
-        zoom = limit;
-    }
-    width = qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width());
-    controlsHeight = view->cropControlsHeightForWidth(width);
-    const int chromeHeight = footer + controlsHeight;
-    setMinimumSize(controlWidth, chromeHeight + 1);
-    const QSize size(width, qBound(1, int(std::ceil(imageHeight * zoom)),
-                                  qMax(1, available.height() - chromeHeight)) + chromeHeight);
+    const int controlWidth = qMin(available.width(), m_minimalPage->minimumControlWidth());
+    setMinimumSize(controlWidth, footer + 1);
+    const QSize size(qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width()),
+                     qBound(1, int(std::ceil(imageHeight * zoom)),
+                            qMax(1, available.height() - footer)) + footer);
     QPoint position = center - QPoint(size.width() / 2, size.height() / 2);
     position.setX(qBound(available.left(), position.x(), available.right() - size.width() + 1));
     position.setY(qBound(available.top(), position.y(), available.bottom() - size.height() + 1));

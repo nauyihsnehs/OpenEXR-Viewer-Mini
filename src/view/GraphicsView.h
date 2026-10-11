@@ -42,7 +42,6 @@ class QLayout;
 class HdrRenderer;
 class HdrSurface;
 class QShowEvent;
-class CropControls;
 
 class GraphicsView: public QGraphicsView
 {
@@ -65,9 +64,6 @@ class GraphicsView: public QGraphicsView
     void watchOutsideZoom(QWidget* area, QLayout* region = nullptr);
     bool beginCropEditing();
     void endCropEditing(bool restoreState = true);
-    void setCropCandidate(const QRect& crop);
-    void setCropControls(CropControls* controls);
-    int cropControlsHeightForWidth(int width) const;
     QRect cropCandidate() const { return _cropCandidate; }
     bool cropEditing() const { return _cropEditing; }
     PreviewImage::Geometry previewGeometry() const;
@@ -94,8 +90,6 @@ class GraphicsView: public QGraphicsView
     void imageWindowMoveRequested(const QPoint& position);
     void hdrStatusChanged();
     void cropEditingInvalidated();
-    void cropCandidateChanged(const QRect& crop);
-    void cropControlsSizeChanged();
 
   protected:
     bool eventFilter(QObject* object, QEvent* event) override;
@@ -121,6 +115,7 @@ class GraphicsView: public QGraphicsView
     void scrollContentsBy(int dx, int dy) override;
 
   private:
+    void setCropCandidate(const QRect& crop);
     void drawPreviewOverlay(QPainter& painter, const QTransform& imageToViewport);
     QRectF cropFrame(const QTransform& imageToViewport) const;
     int cropPartAt(const QPointF& position) const;
@@ -129,10 +124,6 @@ class GraphicsView: public QGraphicsView
     void updateCropDrag(const QPointF& position);
     void endCropDrag();
     void centerCropCanvas();
-    void updateCropControlsGeometry();
-    QPointer<CropControls> _cropControls;
-    int _beforeCropMinimumWidth = 0;
-    bool _updatingCropControls = false;
     bool _cropEditing = false;
     bool _centeringCrop = false;
     QRect _cropCandidate, _cropBounds;

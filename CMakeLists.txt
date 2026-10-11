@@ -105,8 +105,6 @@ set(PROJECT_SOURCES
 
     src/view/GraphicsView.cpp
     src/view/GraphicsView.h
-    src/view/CropControls.cpp
-    src/view/CropControls.h
 
     src/view/ComboBoxBehavior.cpp
     src/view/ComboBoxBehavior.h
