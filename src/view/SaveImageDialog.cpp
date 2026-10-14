@@ -42,6 +42,10 @@ SaveImageDialog::SaveImageDialog(const QString& path, QWidget* parent)
     setFixedWidth(520);
 
     ui->resolutionLevelLabel->hide();
+    m_maskNotice = new QLabel(this);
+    m_maskNotice->setTextFormat(Qt::PlainText);
+    m_maskNotice->setWordWrap(true);
+    ui->verticalLayout->insertWidget(1, m_maskNotice);
     setupOptions();
     applyComboBoxBehavior(this);
     ui->pathEdit->setText(path);
@@ -226,16 +230,32 @@ void SaveImageDialog::setSourceState(bool available, bool previewReady, const QS
 void SaveImageDialog::updateSaveAvailability()
 {
     const bool conversion = target() == ImageSave::TargetProjectionConversion;
-    const bool waiting = target() == ImageSave::TargetPreview && !m_previewReady;
+    const bool maskedTarget = target() == ImageSave::TargetPreview
+      || (target() == ImageSave::TargetActiveOriginal && format() == ImageSave::FormatExr);
+    const bool maskedDeep = m_maskActive && target() == ImageSave::TargetActiveOriginal
+      && format() == ImageSave::FormatExr && m_activeDeep;
+    const bool maskInvalid = m_maskActive && maskedTarget && !m_maskError.isEmpty();
+    const bool waiting = (target() == ImageSave::TargetPreview && !m_previewReady)
+      || (m_maskActive && maskedTarget && !m_maskReady && !maskedDeep && !maskInvalid);
+    m_maskNotice->setVisible(m_maskActive);
+    m_maskNotice->setText(maskedDeep
+      ? tr("Masked Deep EXR export is unsupported. Turn masking off to preserve the original samples, or export a Preview.")
+      : maskInvalid ? m_maskError : waiting ? tr("Waiting for the masked preview…")
+      : maskedTarget ? tr("Masking is applied to this export.")
+      : tr("This export target does not apply masking."));
     const bool environmentMissing = conversion && (!m_environment.complete || !m_environment.source || !m_environment.mapColors
       || !EnvironmentProjection::describe(*m_environment.source).available());
     const bool unsupported = m_derived && target() != ImageSave::TargetPreview && target() != ImageSave::TargetLayeredOriginal;
-    ui->buttonBox->button(QDialogButtonBox::Save)->setEnabled(m_sourceAvailable && !waiting && !unsupported && !environmentMissing);
+    ui->buttonBox->button(QDialogButtonBox::Save)->setEnabled(m_sourceAvailable && !waiting && !unsupported
+      && !environmentMissing && !maskedDeep && !maskInvalid);
     if (!m_sourceAvailable || waiting) {
         const QString message = !m_sourceAvailable ? tr("Image is no longer available.")
                                   : !m_previewError.isEmpty() ? m_previewError
                                   : tr("Updating preview...");
         setStatus(message, !m_sourceAvailable || !m_previewError.isEmpty());
+        m_readinessStatus = true;
+    } else if (maskedDeep || maskInvalid) {
+        setStatus(tr("Masking is unavailable for this export."), true);
         m_readinessStatus = true;
     } else if (environmentMissing) {
         setStatus(tr("Projection conversion requires a completed, complete environment source at this level."), true);
@@ -243,6 +263,14 @@ void SaveImageDialog::updateSaveAvailability()
     } else if (m_readinessStatus) {
         setStatus(tr("Ready"), false);
     }
+}
+
+void SaveImageDialog::setMaskInfo(bool active, bool ready, const QString& error)
+{
+    m_maskActive = active;
+    m_maskReady = ready;
+    m_maskError = error;
+    updateSaveAvailability();
 }
 
 

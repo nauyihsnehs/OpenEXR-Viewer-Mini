@@ -14,6 +14,7 @@ metadata and HDR values. Built with Qt Widgets and OpenEXR; derived from
   environment projections.
 - Switch between the complete workspace and a compact image window.
 - Drag a shared crop across layers and channels; copy previews or export PNG/JPEG, source EXR/HDR, exposure brackets and projection conversions.
+- Apply shared PNG/EXR masks or click a pixel to pick a transparent color from the inline Mask controls (M); retain masking in previews, copies and flat Active Source EXR exports.
 - On Windows, present floating-point HDR and optionally integrate with Explorer.
 
 ## Status and platforms

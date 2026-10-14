@@ -298,6 +298,7 @@ void GraphicsView::changeEvent(QEvent* event)
 
 void GraphicsView::setModel(const FramebufferModel* model)
 {
+    endMaskPicking();
     if (_cropEditing) emit cropEditingInvalidated();
     endCropEditing();
     endProjectionGesture();
@@ -316,20 +317,26 @@ void GraphicsView::setModel(const FramebufferModel* model)
     }
     if (!model) return;
     connect(model, &FramebufferModel::previewCropChanged, this, [this] {
+        endMaskPicking();
         onImageLoaded();
         updateViewport();
         refreshPixelInfo();
     });
     connect(model, &FramebufferModel::projectionAboutToChange, this, [this] {
+        endMaskPicking();
         if (_cropEditing) emit cropEditingInvalidated();
     });
     connect(model, &FramebufferModel::previewModeAboutToChange, this, [this] {
+        endMaskPicking();
         if (_cropEditing) emit cropEditingInvalidated();
     });
     connect(model, &FramebufferModel::anomalyMarkersChanged, this,
             [this] { updateViewport(); });
     connect(model, &FramebufferModel::readinessChanged, this,
-            [this] { updateHdrOutput(); updateViewport(); });
+            [this] {
+                if (!_model || !_model->isFullPreviewReady()) endMaskPicking();
+                updateHdrOutput(); updateViewport();
+            });
     connect(
       model,
       &FramebufferModel::imageChanged,
@@ -404,6 +411,7 @@ PreviewImage::Geometry GraphicsView::previewGeometry() const
 
 bool GraphicsView::beginCropEditing()
 {
+    endMaskPicking();
     if (_cropEditing || !_model || !_model->isFullPreviewReady() || _model->isProjected()) return false;
     _cropBounds = _model->getDisplayWindow();
     if (_cropBounds.isEmpty()) return false;
@@ -422,6 +430,27 @@ bool GraphicsView::beginCropEditing()
     setAlignment(Qt::AlignCenter);
     onImageLoaded();
     return true;
+}
+
+bool GraphicsView::beginMaskPicking()
+{
+    if (_cropEditing || !_model || !_model->isFullPreviewReady()) return false;
+    endProjectionGesture();
+    if (!_model->isFullPreviewReady()) return false;
+    _dragging = _rightClick = _maskPress = _maskPickedClick = false;
+    _maskPicking = true;
+    setFocus(Qt::OtherFocusReason);
+    setCursor(Qt::CrossCursor);
+    emit maskPickingChanged();
+    return true;
+}
+
+void GraphicsView::endMaskPicking()
+{
+    if (!_maskPicking) return;
+    _maskPicking = _maskPress = false;
+    unsetCursor();
+    emit maskPickingChanged();
 }
 
 void GraphicsView::endCropEditing(bool restoreState)
@@ -739,6 +768,11 @@ void GraphicsView::wheelEvent(QWheelEvent* event)
     const double steps = wheelSteps(event);
     if (!steps) { event->ignore(); return; }
     const QPoint position = wheelPosition(event);
+    if (_maskPicking) {
+        zoomWheel(steps, position);
+        event->accept();
+        return;
+    }
     if (event->modifiers() & Qt::ControlModifier) emit controlWheel(steps);
     else if (imageContains(position) && _model->environmentSource().available()
              && _model->requestedProjectionState().type == EnvironmentProjection::Perspective) {
@@ -759,6 +793,7 @@ void GraphicsView::endProjectionGesture()
 
 void GraphicsView::focusOutEvent(QFocusEvent* event)
 {
+    endMaskPicking();
     if (_cropEditing) endCropDrag();
     endProjectionGesture();
     QGraphicsView::focusOutEvent(event);
@@ -766,6 +801,7 @@ void GraphicsView::focusOutEvent(QFocusEvent* event)
 
 void GraphicsView::hideEvent(QHideEvent* event)
 {
+    endMaskPicking();
     if (_cropEditing) {
         endCropDrag();
         emit cropEditingInvalidated();
@@ -794,6 +830,11 @@ void GraphicsView::resizeEvent(QResizeEvent* event)
 }
 void GraphicsView::keyPressEvent(QKeyEvent* event)
 {
+    if (_maskPicking && event->key() == Qt::Key_Escape) {
+        endMaskPicking();
+        event->accept();
+        return;
+    }
     if (_cropEditing) {
         switch (event->key()) {
             case Qt::Key_Left:
@@ -837,6 +878,15 @@ void GraphicsView::keyPressEvent(QKeyEvent* event)
 }
 void GraphicsView::mousePressEvent(QMouseEvent* event)
 {
+    if (_maskPicking) {
+        setFocus(Qt::MouseFocusReason);
+        _maskPress = event->button() == Qt::LeftButton;
+        _maskPressPosition = event->pos();
+        if (event->button() == Qt::RightButton) endMaskPicking();
+        event->accept();
+        return;
+    }
+    _maskPickedClick = false;
     if (_cropEditing) {
         setFocus(Qt::MouseFocusReason);
         if (event->button() == Qt::LeftButton) beginCropDrag(mousePosition(event));
@@ -880,6 +930,11 @@ bool GraphicsView::imageContains(const QPoint& position) const
 
 void GraphicsView::mouseDoubleClickEvent(QMouseEvent* event)
 {
+    if (_maskPicking || _maskPickedClick) {
+        _maskPickedClick = false;
+        event->accept();
+        return;
+    }
     if (_cropEditing) {
         endCropDrag();
         event->accept();
@@ -905,6 +960,11 @@ void GraphicsView::contextMenuEvent(QContextMenuEvent* event)
 void GraphicsView::mouseMoveEvent(QMouseEvent* event)
 {
     if (!_model || !_model->isImageLoaded()) return;
+    if (_maskPicking) {
+        queryPixelAt(event->pos());
+        event->accept();
+        return;
+    }
     if (_cropEditing) {
         if (_cropDragPart != CropNone) {
             if (event->buttons() & Qt::LeftButton) updateCropDrag(mousePosition(event));
@@ -949,27 +1009,24 @@ void GraphicsView::mouseMoveEvent(QMouseEvent* event)
     }
 }
 
-void GraphicsView::queryPixelAt(const QPoint& position)
+bool GraphicsView::pixelAt(const QPoint& position, QPoint& local) const
 {
     if (!_model || !_model->isImageLoaded() || !viewport()->isVisible()
-        || !viewport()->rect().contains(position)) {
-        emit queryPixelInfo(-1, -1);
-        return;
-    }
+        || !viewport()->rect().contains(position)) return false;
     const QPointF pixel = _imageItem->mapFromScene(mapToScene(position));
     const QRectF visible = previewGeometry().visiblePixels;
     if (!std::isfinite(pixel.x()) || !std::isfinite(pixel.y())
         || visible.isEmpty() || pixel.x() < visible.left() || pixel.y() < visible.top()
-        || pixel.x() >= visible.right() || pixel.y() >= visible.bottom()) {
-        emit queryPixelInfo(-1, -1);
-        return;
-    }
-    const QPoint local(int(std::floor(pixel.x())), int(std::floor(pixel.y())));
-    if (!_model->pixelCoverage().contains(local)) {
-        emit queryPixelInfo(-1, -1);
-        return;
-    }
-    emit queryPixelInfo(local.x(), local.y());
+        || pixel.x() >= visible.right() || pixel.y() >= visible.bottom()) return false;
+    local = QPoint(int(std::floor(pixel.x())), int(std::floor(pixel.y())));
+    return _model->pixelCoverage().contains(local);
+}
+
+void GraphicsView::queryPixelAt(const QPoint& position)
+{
+    QPoint local;
+    if (pixelAt(position, local)) emit queryPixelInfo(local.x(), local.y());
+    else emit queryPixelInfo(-1, -1);
 }
 
 void GraphicsView::refreshPixelInfo()
@@ -978,6 +1035,19 @@ void GraphicsView::refreshPixelInfo()
 }
 void GraphicsView::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (_maskPicking) {
+        if (event->button() == Qt::LeftButton && _maskPress
+            && (event->pos() - _maskPressPosition).manhattanLength() < QApplication::startDragDistance()) {
+            QPoint local;
+            if (pixelAt(event->pos(), local) && _model->maskSample(local.x(), local.y()).valid) {
+                _maskPickedClick = true;
+                emit maskPixelPicked(local.x(), local.y());
+            }
+        }
+        _maskPress = false;
+        event->accept();
+        return;
+    }
     if (_cropEditing) {
         if (event->button() == Qt::LeftButton) {
             updateCropDrag(mousePosition(event));

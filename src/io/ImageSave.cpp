@@ -307,7 +307,8 @@ namespace
     }
 
     PartData
-    activePart(const FramebufferModel* model, ImageSave::ChannelScope scope, const QRect& crop)
+    activePart(const FramebufferModel* model, ImageSave::ChannelScope scope, const QRect& crop,
+               const Masking::Snapshot* mask)
     {
         PartData part;
         part.name        = "active";
@@ -348,15 +349,36 @@ namespace
         const auto sampling = model->rawChannelSampling();
         const std::vector<float>& raw  = model->getRawPixels();
         const int rawCount = model->rawPixelStride();
+        const auto opacity = mask && mask->state.mode != MaskState::Off ? mask->opacity : nullptr;
+        const auto leafName = [](const std::string& name) {
+            const auto dot = name.find_last_of('.');
+            return name.substr(dot == std::string::npos ? 0 : dot + 1);
+        };
+        const bool chroma = opacity && rawCount == 4 && std::any_of(names.begin(), names.end(),
+          [&](const std::string& name) { return leafName(name) == "RY"; });
+        const auto& sourceRgb = model->getSourceRgbPixels();
+        const auto alphaAt = [&](size_t localX, size_t localY) {
+            return opacity ? opacity->values[localY * model->width() + localX] : 1.f;
+        };
+        bool hasAlpha = false;
 
         part.channels.reserve(indexes.size());
 
         for (int srcIndex : indexes) {
             ChannelData channel;
             channel.name       = names[srcIndex];
+            if (chroma && components[srcIndex] < 3) {
+                const auto dot = channel.name.find_last_of('.');
+                const auto prefix = dot == std::string::npos ? std::string() : channel.name.substr(0, dot + 1);
+                channel.name = prefix + std::string(1, "RGB"[components[srcIndex]]);
+            }
             channel.sourceName = channel.name;
             channel.xSampling = sampling[srcIndex].x();
             channel.ySampling = sampling[srcIndex].y();
+            const auto leaf = leafName(channel.name);
+            hasAlpha = hasAlpha || leaf == "A";
+            const bool multiply = opacity && (leaf == "R" || leaf == "G" || leaf == "B" || leaf == "Y" || leaf == "A");
+            if (multiply) channel.xSampling = channel.ySampling = 1;
             if (!crop.isEmpty() && (part.dataWindow.min.x % channel.xSampling != 0
                 || part.dataWindow.min.y % channel.ySampling != 0
                 || part.width % channel.xSampling != 0 || part.height % channel.ySampling != 0)) {
@@ -376,11 +398,31 @@ namespace
                 for (int x = 0; x < channel.width; ++x) {
                     const size_t localX = size_t(firstX + int64_t(x) * channel.xSampling - model->getDataWindow().x());
                     const size_t localY = size_t(firstY + int64_t(y) * channel.ySampling - model->getDataWindow().y());
-                    channel.pixels[size_t(y) * channel.width + x]
-                      = raw[(localY * model->width() + localX) * rawCount + components[srcIndex]];
+                    const size_t component = (localY * model->width() + localX) * rawCount + components[srcIndex];
+                    const float original = chroma && components[srcIndex] < 3 ? sourceRgb[component] : raw[component];
+                    const float weight = multiply ? alphaAt(localX, localY) : 1.f;
+                    channel.pixels[size_t(y) * channel.width + x] = weight == 0.f ? 0.f : original * weight;
                 }
 
             part.channels.push_back(channel);
+        }
+
+        if (opacity && !hasAlpha) {
+            if (part.channels.empty()) throw std::runtime_error("No selected source channels to mask.");
+            ChannelData alpha;
+            const auto dot = names.front().find_last_of('.');
+            alpha.name = (dot == std::string::npos ? std::string() : names.front().substr(0, dot + 1)) + "A";
+            alpha.sourceName = alpha.name;
+            alpha.xSampling = alpha.ySampling = 1;
+            alpha.width = part.width; alpha.height = part.height;
+            alpha.pixels.resize(size_t(part.width) * part.height);
+            for (int y = 0; y < part.height; ++y)
+                for (int x = 0; x < part.width; ++x) {
+                    const size_t localX = size_t(int64_t(part.dataWindow.min.x) + x - model->getDataWindow().x());
+                    const size_t localY = size_t(int64_t(part.dataWindow.min.y) + y - model->getDataWindow().y());
+                    alpha.pixels[size_t(y) * part.width + x] = alphaAt(localX, localY);
+                }
+            part.channels.push_back(std::move(alpha));
         }
 
         return part;
@@ -970,7 +1012,8 @@ namespace
     }
 
     ImageSave::Result saveActiveOriginal(
-      const FramebufferModel* model, const ImageSave::Options& options, const QRect& crop)
+      const FramebufferModel* model, const ImageSave::Options& options, const QRect& crop,
+      const Masking::Snapshot* mask)
     {
         if (model->width() <= 0 || model->height() <= 0) {
             return result(
@@ -997,7 +1040,7 @@ namespace
             return writeHdr(model, options, crop);
 
         return writeSinglePartExr(
-          activePart(model, options.channelScope, crop),
+          activePart(model, options.channelScope, crop, mask),
           options);
     }
 
@@ -1161,7 +1204,9 @@ namespace
               QObject::tr("No active framebuffer."));
         }
 
-        return saveActiveOriginal(source.activeModel, options, source.activeCrop);
+        const auto mask = source.mask ? source.mask : source.activeModel->maskState().mode != MaskState::Off
+          ? source.activeModel->maskSnapshot() : nullptr;
+        return saveActiveOriginal(source.activeModel, options, source.activeCrop, mask.get());
     }
 }   // namespace
 
@@ -1204,6 +1249,23 @@ namespace ImageSave
 
     Result save(const Source& source, const Options& options) try
     {
+        const bool maskedTarget = options.target == TargetPreview
+          || (options.target == TargetActiveOriginal && options.format == FormatExr);
+        const auto mask = source.mask ? source.mask
+          : source.activeModel ? source.activeModel->maskSnapshot() : nullptr;
+        const bool masking = source.mask ? source.mask->state.mode != MaskState::Off
+          : source.activeModel && source.activeModel->maskState().mode != MaskState::Off;
+        if (maskedTarget && masking) {
+            if (options.target == TargetActiveOriginal && source.activeModel && source.activeModel->hasDeepSamples())
+                return result(StatusFailed, QObject::tr("Masked Deep EXR export is unsupported. Turn masking off to save original samples."));
+            if (!source.mask && source.activeModel && !source.activeModel->isFullPreviewReady())
+                return result(StatusFailed, QObject::tr("Wait for the masked preview to finish rendering."));
+            if (mask && !mask->error.isEmpty()) return result(StatusFailed, mask->error);
+            if (!mask || !mask->opacity || (source.activeModel
+                && (mask->opacity->window != source.activeModel->getDataWindow()
+                    || mask->opacity->values.size() != size_t(source.activeModel->width()) * source.activeModel->height())))
+                return result(StatusFailed, QObject::tr("The mask snapshot is not ready for this source."));
+        }
         if (source.activeModel && source.activeModel->isDerivedPreview()
             && (options.format == FormatHdr
                 || (options.target != TargetPreview && options.target != TargetLayeredOriginal)))

@@ -429,6 +429,7 @@ DecodeResult FramebufferLoader::decode(
     }
     // An approximate identity matrix still mixes NaN/Inf into other channels.
     if ((layout == RGB || layout == Chroma) && !standardChromaticities) {
+        if (layout == Chroma) data->sourceRgbPixels = data->pixels;
         if (progress) progress->begin(LoadProgress::Processing, data->height, QObject::tr("Color conversion"));
         if (layout == RGB) data->sourcePixels = data->pixels;
         const Imath::M44d conversion

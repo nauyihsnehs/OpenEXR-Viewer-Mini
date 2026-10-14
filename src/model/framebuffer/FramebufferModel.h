@@ -34,6 +34,7 @@
 
 #include "FramebufferData.h"
 #include "HdrPreviewFrame.h"
+#include <util/Masking.h>
 #include <model/LoadProgress.h>
 #include <util/EnvironmentProjection.h>
 #include <QFutureWatcher>
@@ -75,6 +76,13 @@ class FramebufferModel: public QObject
     bool isProjected() const { return bool(m_projected); }
     QRect previewCrop() const { return m_previewCrop; }
     void setPreviewCrop(const QRect& crop);
+    void setMaskState(const MaskState& state);
+    void setMaskReferenceSize(QSize size) { m_maskReferenceSize = size; }
+    QSize maskReferenceSize() const { return m_maskReferenceSize; }
+    const MaskState& maskState() const { return m_maskState; }
+    QString maskError() const { return Masking::unavailable(m_maskState, m_maskReferenceSize); }
+    const std::shared_ptr<const Masking::Snapshot>& maskSnapshot() const { return m_maskSnapshot; }
+    Masking::Sample maskSample(int x, int y) const;
     std::string projectedColorInfo(int x, int y, bool compact = false) const;
     // Deep has no single raw value per pixel: its 2D buffer is the current composite.
     // Lossless Deep export must read deepSamples(), including native channel types.
@@ -83,6 +91,8 @@ class FramebufferModel: public QObject
         return m_data->sourcePixels.empty() ? m_data->pixels : m_data->sourcePixels;
     }
     const std::vector<float>& getDisplayPixels() const { return m_data->pixels; }
+    const std::vector<float>& getSourceRgbPixels() const
+    { return m_data->sourceRgbPixels.empty() ? m_data->pixels : m_data->sourceRgbPixels; }
     const ViewMetadata& rawViews() const { return m_data->rawViews; }
     bool isDerivedPreview() const { return bool(m_data->stereo[0]); }
     bool hasDeepSamples() const { return m_data->hasDeep(); }
@@ -193,6 +203,8 @@ class FramebufferModel: public QObject
         EnvironmentProjection::State projectionState;
         EnvironmentProjection::ColorMapper mapColors;
         QString error;
+        std::shared_ptr<const Masking::Snapshot> mask;
+        std::shared_ptr<const MaskPlane> opacity;
     };
     using Renderer = std::function<RenderResult(const Cancellation&)>;
     using ProgressRenderer = std::function<RenderResult(const Cancellation&, const Progress&)>;
@@ -206,10 +218,14 @@ class FramebufferModel: public QObject
     EnvironmentProjection::Snapshot projectionInput() const;
     static RenderResult renderProjection(const std::shared_ptr<const FramebufferData>& data,
       EnvironmentProjection::Snapshot snapshot, EnvironmentProjection::ColorMapper mapper,
-      const Cancellation& cancel, const Progress& progress = {});
+      const Cancellation& cancel, const Progress& progress = {},
+      const MaskState& mask = {}, QSize referenceSize = {});
 
   private:
     QRect m_previewCrop;
+    MaskState m_maskState;
+    QSize m_maskReferenceSize;
+    std::shared_ptr<const Masking::Snapshot> m_maskSnapshot;
     DepthRange m_depthRange;
     EnvironmentProjection::State m_requestedProjection, m_committedProjection;
     EnvironmentProjection::ColorMapper m_colorMapper;

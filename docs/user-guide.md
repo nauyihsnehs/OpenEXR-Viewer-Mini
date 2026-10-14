@@ -69,6 +69,7 @@ dimensions remain unchanged by preview resolution levels or projections.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous file tab |
 | Ctrl+C / Ctrl+Shift+C | Copy at up to 1024 pixels wide / full-size copy |
 | C | Edit the shared crop with the mouse |
+| M | Show or close the Mask controls |
 | Enter / Esc during Crop | Apply / cancel the crop |
 | Wheel; + / - | Zoom |
 | 0 / 1; zoom percentage button | Fit / 100%; toggle Fit and 100% |
@@ -136,7 +137,7 @@ columns: RGB values are red, green and blue, and finite values above 1 are bold.
 Hover for full precision and source-channel details; narrow windows clip the
 readout without wrapping it.
 
-Combined color data is shown opaque over black. Premultiplied RGB is not multiplied
+Without masking, combined color data is shown opaque over black. Premultiplied RGB is not multiplied
 or divided by alpha again, preserving zero-alpha emission. Missing pixels remain
 transparent. Original alpha remains inspectable in the A channel and raw export.
 
@@ -203,6 +204,80 @@ restores it. Color/depth changes and refresh preserve the applied crop. Switchin
 file, preview or view mode, or starting refresh/level preparation, cancels pending
 edits. A successful Mipmap/Ripmap level change clears the applied crop; failure
 keeps it. Each file has its own crop, retained only for the current session.
+
+### Masking and transparent colors
+
+Press **M**, choose **View > Mask**, or click the half-filled circle in the
+workspace toolbar. A compact row appears below the preview parameters and above
+the image (directly above the image in minimal view): **Load Mask**,
+**Pick Transparent Color**, **Tolerance**, **Invert**, **Clear**, **Done**.
+Changes apply to every preview in the current file and last for this session.
+Done (or M) closes the row and keeps the applied effect; Clear removes masking.
+
+**Pick Transparent Color** changes the cursor to a crosshair. Click one source
+pixel to make matching values transparent, then return to ordinary
+navigation. **Tolerance** defaults to 0 for exact matches; increase it to include
+nearby values. This is an absolute difference in the linear RGB or scalar source
+units: every RGB component must be within the tolerance, including the boundary.
+The field accepts scientific notation; press Enter or leave the field to apply an
+edit. It does not affect file masks. There is no palette or manual color entry.
+Esc or right-click cancels a pending pick and retains the previous mask. Outside picking,
+Esc closes the Mask row. Crop and picking are mutually exclusive; file, preview,
+view and refresh changes cancel pending picks. Invalid/nonfinite pixels and areas
+without source data cannot be selected. Picking does not pan, move the window,
+reset color parameters or double-click into another view.
+
+RGB picks use linear Rec.709 before exposure, tone mapping or colormaps; single
+channels use their actual scalar value. Each updates the corresponding shared
+RGB/scalar target, retaining the other target (initially black / 0) and tolerance.
+Tolerance can be set before picking or adjusted afterwards; Clear resets it to 0.
+At zero, matching is exact at source FLOAT precision. Deep picks use the current
+composite; Anaglyph picks use the combined linear red/cyan image. Projected picks select the nearest
+source pixel. New picks and imported files start without inversion.
+
+**Load Mask** opens the file chooser and reads a PNG or flat EXR in the background.
+Part/channel selectors appear only when needed for the loaded or failed candidate.
+Replacement, closing the row or file, and refresh cancel pending imports; failures
+retain the previous mask. Import tasks belong to the original document and cannot
+apply to a different file after navigation.
+
+PNG defaults to Luminance (0.2126 R + 0.7152 G + 0.0722 B); R/G/B/A can also be
+selected. Samples are normalized without a gamma or color-space conversion,
+including 16-bit PNG. EXR reads level 0, defaults to the first Part and prefers
+Y, then A, then R, then the first channel. Select another Part/channel when needed;
+Deep mask Parts are unsupported. EXR floats are clamped to 0–1, with NaN/−Inf
+treated as 0 and +Inf as 1.
+
+The mask's Display Window must have exactly the same pixel width/height ratio as
+the source Part's level-0 Display Window, before cropping, projection or pixel
+aspect correction. Different resolutions are resampled bilinearly. Zero hides,
+one keeps, and intermediate values give partial opacity. **Invert** uses 1−mask.
+Each Part is checked independently: an incompatible Part shows **Mask not applied**,
+and Preview / Active Source EXR export is blocked until masking is disabled or a
+compatible mask is selected. A failed candidate remains selectable in the row
+so another EXR Part can be chosen without replacing the active mask.
+
+Crop clips the masked canvas; level changes resample against the complete native
+Display Window. Projected views carry the mask through the same projection sampler.
+Settings survive refresh, level changes and complete/minimal view switches. Source
+values, stored alpha, statistics, Auto ranges and diagnostic overlays remain
+unchanged; the additional mask controls preview opacity independently of stored
+source alpha.
+
+Copies and **Preview PNG** retain mask transparency; **Preview JPEG** composites
+the selected black/white background. HDR uses the same mask for checkerboard
+compositing, while copies remain SDR. **Active Source EXR** multiplies color and
+existing alpha by the mask, adding a same-layer A channel when absent. Fully hidden
+colors are written as zero, even for NaN/Inf. Custom non-color channel values stay
+unchanged. Affected sampled color/alpha channels expand to 1×1; combined YC/YCA
+exports become source-gamut RGB(A), retaining chromaticities under Basic metadata.
+Individual RY/BY ratio channels retain their source values and receive an alpha channel.
+
+Masked Deep Active Source EXR export is blocked: Clear masking to preserve its
+original samples, or save a Preview. Layered Source, Active Source HDR, Exposure
+Bracket and Projection Conversion do not apply masking. The Export dialog states
+whether the selected target applies the mask. None of these operations edits the
+opened source file's pixels.
 
 ### NaN/Inf diagnostics
 

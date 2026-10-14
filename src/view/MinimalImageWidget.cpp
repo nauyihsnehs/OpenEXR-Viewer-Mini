@@ -1,5 +1,6 @@
 #include "MinimalImageWidget.h"
 #include "GraphicsView.h"
+#include "MaskingControls.h"
 #include "LoadProgressWidget.h"
 #include "CropIndicator.h"
 #include "NonFiniteIndicator.h"
@@ -24,6 +25,7 @@ MinimalImageWidget::MinimalImageWidget(QWidget* parent) : QWidget(parent)
     m_view = new GraphicsView(this);
     m_view->setImageWindowMode();
     m_loading = new LoadProgressWidget(m_view->viewport());
+    items->addWidget(new MaskingControls(this));
     items->addWidget(m_view, 1);
     m_footer = new QWidget(this);
     m_footer->setObjectName("minimalImageFooter");

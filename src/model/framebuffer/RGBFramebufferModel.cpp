@@ -353,6 +353,8 @@ void RGBFramebufferModel::updateImage()
 {
     if (!isImageLoaded()) return;
     const auto                 source   = m_data;
+    const auto mask = maskState();
+    const auto referenceSize = maskReferenceSize();
     const auto projection = projectionInput();
     const auto range = depthRange();
     const bool automatic = m_scalarMappingAutomatic;
@@ -366,7 +368,7 @@ void RGBFramebufferModel::updateImage()
     const double maximum  = m_scalarMappingMax;
     const auto   colormap = m_scalarMappingMap;
     requestRender(
-      [source, projection, range, automatic, mode, method, exposure, exposureEv, params, minimum, maximum, colormap](
+      [source, projection, range, automatic, mode, method, exposure, exposureEv, params, minimum, maximum, colormap, mask, referenceSize](
         const Cancellation& cancel, const Progress& progress) -> RenderResult {
           const auto data = DeepPreview::compose(source, range, cancel, progress);
           if (!data || cancel->load()) return {};
@@ -439,11 +441,12 @@ void RGBFramebufferModel::updateImage()
               }
               return cancel->load() ? QImage() : image;
           };
-          auto result = renderProjection(data, projection, mapper, cancel, progress);
+          auto result = renderProjection(data, projection, mapper, cancel, progress, mask, referenceSize);
           if (mode == Preview_HDR && !result.image.isNull() && !cancel->load()) {
               auto frame = std::make_shared<HdrPreviewFrame>();
               frame->data = result.projected ? result.projected : result.data;
               frame->exposure = exposureEv;
+              frame->opacity = result.opacity;
               result.hdrPreview = frame;
           }
           return result;

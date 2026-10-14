@@ -34,6 +34,7 @@
 #include "CropIndicator.h"
 #include "NonFiniteIndicator.h"
 #include "DepthRangeWidget.h"
+#include "MaskingControls.h"
 #include "ProjectionControls.h"
 #include "ResolutionLevelWidget.h"
 #include "ScalarMappingControls.h"
@@ -85,6 +86,7 @@ YFramebufferWidget::YFramebufferWidget(QWidget* parent)
     wrapPreviewControls(ui->verticalLayout);
     ui->graphicsView->watchOutsideZoom(this, ui->horizontalLayout_3);
     ui->verticalLayout->insertWidget(1, new DepthRangeWidget(this));
+    ui->verticalLayout->insertWidget(2, new MaskingControls(this));
     connect(ui->graphicsView, &GraphicsView::minimalViewRequested,
             this, &YFramebufferWidget::minimalViewRequested);
     connect(ui->graphicsView, &GraphicsView::resetParametersRequested,

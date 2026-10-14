@@ -49,6 +49,14 @@ class IconEngine : public QIconEngine
         QPainterPath path;
         using namespace ViewerIcons;
         switch (m_kind) {
+            case Mask:
+                painter->drawEllipse(QRectF(3, 3, 14, 14));
+                painter->save();
+                painter->setClipRect(QRectF(10, 2, 8, 16));
+                painter->setBrush(color);
+                painter->drawEllipse(QRectF(3, 3, 14, 14));
+                painter->restore();
+                break;
             case Open:
                 path.moveTo(2, 16); path.lineTo(2, 4); path.lineTo(8, 4);
                 path.lineTo(10, 6); path.lineTo(17, 6); path.lineTo(17, 8);

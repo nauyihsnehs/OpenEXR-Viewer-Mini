@@ -471,6 +471,20 @@ LeftView／Stereo 的显示尺寸为 1920x1080，LowResLeftView 为 1024x576。
 检查黑色、渐变、饱和／高光值及方向，再按 RGBE 的精度和范围限制进行 HDR 导出后重读。
 保留解析出的头部信息，描述性曝光字段不得静默改变已存储样本的读数。
 
+### Masking 与透明色（待运行验收）
+
+本功能仅完成静态审查；未构建或运行应用，以下均为待执行项目。
+
+- PNG 8/16 位灰度、RGB/A 与 EXR Scanline/Tiled、多 Part、多通道；同尺寸、同比例不同尺寸、比例不匹配、全黑/白/灰度渐变与反转。检查非有限 mask 值、损坏文件、Unicode 路径、快速替换和关闭面板取消；失败保留旧遮罩，并可继续选择候选文件的其他 Part。
+- M / View > Mask 打开预览内的操作行：完整视图位于参数栏下、图像上，极简视图位于图像上。检查已保存窗口布局不会把它并入顶部图标栏；Load Mask、Pick Transparent Color、Tolerance、Invert、Clear、Done 的窄窗口滚动和极简视图高度；无 Mask 设置弹窗、调色板或手动颜色输入。
+- 点击有效像素立即应用透明色，线性 RGB/HDR 与单通道取样值须与精确匹配一致；YC、Deep 合成、Anaglyph、裁剪和非零原点，以及投影到最近源像素。点击无源数据/非有限值不改变遮罩；新取样关闭反转，曝光、色调映射、色图调整不改变目标。
+- 容差默认 0 时精确匹配，正值按线性 RGB 各分量或单通道的绝对差判定，包含等于容差的边界；检查微小值、科学计数法、超大 FLOAT 差值、非有限值和反转。取样前可设置、取样后可调整，跨层/视图及刷新保留，新取样保留容差，Clear 重置为 0；文件 mask 不受影响。SDR/HDR、复制、PNG/JPEG 及 Active Source EXR 使用相同的容差遮罩快照。
+- Esc/右键取消取样、再次 Esc/Done/M 收起操作栏并保留效果，Clear 移除遮罩。取样期间不得拖动图像/窗口、旋转投影、右键重置参数或双击切换视图；Crop、切换文件/层/视图及刷新取消取样。快速选择/替换/关闭不得把任务结果写到其他文件。
+- 跨层共享、各 Part 的 level-0 比例校验、非零/负窗口原点、Data/Display Window 差异、裁剪、Mipmap/Ripmap、刷新成功与失败、极简视图；关闭遮罩恢复原有显示和原始统计。
+- 原生/投影的灰度透明度、立方体接缝和经纬图极点、球面外部、交互预览与完整预览；SDR/HDR 棋盘合成、缩放边缘、异常覆盖标记、复制、PNG alpha 和 JPEG 黑/白背景。
+- Active Source EXR 的已有/新增同层 A、颜色与 alpha 相乘、NaN/Inf 被完全遮住时写零、HALF/FLOAT、裁剪、采样通道展开、YC 源色域 RGB(A) 转换及自定义通道保值。导出快照须与已提交预览一致。
+- 遮罩开启时禁止 Deep Active Source EXR 以及比例不匹配 Part 的遮罩导出；Layered Source、Active Source HDR、曝光包围和 Projection Conversion 不应用遮罩，导出面板明确提示。
+
 <a id="windows-hdr-hardware"></a>
 
 ### Windows HDR 硬件

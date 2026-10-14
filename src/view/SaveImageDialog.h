@@ -7,6 +7,7 @@
 class QComboBox;
 class QSpinBox;
 class QDoubleSpinBox;
+class QLabel;
 
 namespace Ui
 {
@@ -26,6 +27,7 @@ class SaveImageDialog: public QDialog
     void setResolutionLevelInfo(ResolutionLevel level, bool multilevel);
     void setDeepSourceInfo(bool activeDeep, bool fileDeep);
     void setHdrDisplayPreview(bool enabled);
+    void setMaskInfo(bool active, bool ready, const QString& error);
     void setEnvironmentSource(const EnvironmentProjection::Snapshot& source);
     void setSourceState(bool available, bool previewReady, const QString& error = QString(), bool derived = false);
 
@@ -56,6 +58,10 @@ class SaveImageDialog: public QDialog
     bool m_activeDeep = false;
     bool m_fileDeep = false;
     bool m_hdrDisplayPreview = false;
+    bool m_maskActive = false;
+    bool m_maskReady = true;
+    QString m_maskError;
+    QLabel* m_maskNotice = nullptr;
     bool m_readinessStatus = true;
     QString m_previewError;
     EnvironmentProjection::Snapshot m_environment;

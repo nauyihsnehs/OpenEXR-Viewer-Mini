@@ -6,6 +6,7 @@
 #include <QRect>
 #include <util/EnvironmentProjection.h>
 #include <util/PreviewImage.h>
+#include <util/Masking.h>
 
 class FramebufferModel;
 class OpenEXRImage;
@@ -111,6 +112,7 @@ namespace ImageSave
         QRect activeCrop; // Captured absolute pixels; applies only to Active Source.
         std::shared_ptr<const EnvironmentProjection::Snapshot> environment;
         std::shared_ptr<const PreviewImage::Snapshot> preview;
+        std::shared_ptr<const Masking::Snapshot> mask;
     };
 
     struct Result {

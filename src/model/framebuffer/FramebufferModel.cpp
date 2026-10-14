@@ -57,6 +57,30 @@ void FramebufferModel::setPreviewCrop(const QRect& crop)
     emit previewCropChanged();
 }
 
+void FramebufferModel::setMaskState(const MaskState& state)
+{
+    m_maskState = state;
+    updateImage();
+}
+
+Masking::Sample FramebufferModel::maskSample(int x, int y) const
+{
+    if (!isFullPreviewReady() || x < 0 || y < 0) return {};
+    if (m_projected) {
+        if (x >= m_projected->width || y >= m_projected->height
+            || !m_projected->covers(size_t(y) * m_projected->width + x)) return {};
+        QPointF position;
+        if (!EnvironmentProjection::sourcePosition(*m_data, projectionState(),
+            QSize(m_projected->width, m_projected->height), x, y, position)) return {};
+        const double localX = position.x() - m_data->dataWindow.x();
+        const double localY = position.y() - m_data->dataWindow.y();
+        if (!std::isfinite(localX) || !std::isfinite(localY)) return {};
+        x = int(std::max(0., std::min(double(width() - 1), std::floor(localX + .5))));
+        y = int(std::max(0., std::min(double(height() - 1), std::floor(localY + .5))));
+    }
+    return Masking::sampleKey(*m_data, rawPixelStride(), x, y);
+}
+
 bool FramebufferModel::assignProjectionState(EnvironmentProjection::State state)
 {
     if (!isImageLoaded() || !std::isfinite(state.yaw) || !std::isfinite(state.pitch)
@@ -156,7 +180,8 @@ EnvironmentProjection::Snapshot FramebufferModel::projectionSnapshot() const
 
 FramebufferModel::RenderResult FramebufferModel::renderProjection(
   const std::shared_ptr<const FramebufferData>& data, EnvironmentProjection::Snapshot snapshot,
-  EnvironmentProjection::ColorMapper mapper, const Cancellation& cancel, const Progress& progress)
+  EnvironmentProjection::ColorMapper mapper, const Cancellation& cancel, const Progress& progress,
+  const MaskState& mask, QSize referenceSize)
 {
     RenderResult result;
     result.data = data;
@@ -179,6 +204,29 @@ FramebufferModel::RenderResult FramebufferModel::renderProjection(
         result.projectedCoverage = EnvironmentProjection::coverage(*result.projected);
     }
     result.image = mapper(result.projected ? *result.projected : *data, cancel);
+    result.mask = Masking::evaluate(mask, referenceSize, *data, snapshot.stride, cancel);
+    if (!result.mask || cancel->load()) return {};
+    result.opacity = result.mask->opacity;
+    if (result.opacity && result.projected) {
+        // Project a separate scalar plane through exactly the source's sampler,
+        // including cube seams and poles; source channels remain untouched.
+        auto plane = std::make_shared<FramebufferData>();
+        plane->width = data->width; plane->height = data->height;
+        plane->dataWindow = data->dataWindow; plane->displayWindow = data->displayWindow;
+        plane->envmap = data->envmap; plane->completeEnvironment = data->completeEnvironment;
+        plane->pixels = result.opacity->values;
+        EnvironmentProjection::Snapshot input;
+        input.source = plane; input.stride = 1;
+        input.names = {"mask"}; input.components = {0};
+        const auto projected = EnvironmentProjection::project(input, snapshot.state,
+          QSize(result.projected->width, result.projected->height), cancel, renderThreadCount(), progress);
+        if (!projected) return {};
+        auto opacity = std::make_shared<MaskPlane>();
+        opacity->window = projected->dataWindow;
+        opacity->values = projected->pixels;
+        result.opacity = opacity;
+    }
+    if (result.opacity) Masking::apply(result.image, *result.opacity, cancel);
     return cancel->load() ? RenderResult() : result;
 }
 
@@ -432,6 +480,7 @@ FramebufferModel::FramebufferModel(QObject* parent)
                   m_committedProjection = result.projectionState;
                   m_colorMapper = result.mapColors;
                   m_image = result.image;
+                  m_maskSnapshot = result.mask;
                   m_hdrPreview = result.hdrPreview;
                   setReady(true);
                   emit imageChanged();

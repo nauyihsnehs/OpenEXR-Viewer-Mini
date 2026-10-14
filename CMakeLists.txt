@@ -121,6 +121,8 @@ set(PROJECT_SOURCES
     src/view/SaveImageDialog.cpp
     src/view/SaveImageDialog.h
     src/view/SaveImageDialog.ui
+    src/view/MaskingControls.cpp
+    src/view/MaskingControls.h
 
     src/view/RGBFramebufferWidget.cpp
     src/view/RGBFramebufferWidget.h
@@ -205,6 +207,8 @@ set(PROJECT_SOURCES
     src/util/EnvironmentProjection.h
     src/util/EnvironmentProjection.cpp
     src/util/PreviewImage.h
+    src/util/Masking.cpp
+    src/util/Masking.h
     src/util/PreviewImage.cpp
     src/util/ResolutionLevel.h
     src/util/ResolutionLevels.h

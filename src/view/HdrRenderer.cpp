@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "HdrRenderer.h"
+#include <util/Masking.h>
 #include <QCoreApplication>
 
 #include <windows.h>
@@ -92,6 +93,7 @@ Texture2D<float> leftCoverage : register(t2);
 Texture2D<float> rightCoverage : register(t3);
 Texture2D<float4> checker : register(t4);
 Texture2D<float4> overlay : register(t5);
+Texture2D<float> opacityMask : register(t6);
 
 float4 vertexMain(uint id : SV_VertexID) : SV_Position {
     float2 p = float2((id << 1) & 2, id & 2);
@@ -116,10 +118,14 @@ float4 fetchPixel(Texture2D<float4> image, Texture2D<float> coverage,
 float4 fetchSource(int2 p, uint flags) {
     float4 left = fetchPixel(leftImage, leftCoverage, int2(p-sourceWindow[0].xy),
                              sourceWindow[0].zw, (flags & 1) != 0);
-    if (options.z == 0) return left;
-    float4 right = fetchPixel(rightImage, rightCoverage, int2(p-sourceWindow[1].xy),
-                              sourceWindow[1].zw, (flags & 2) != 0);
-    return float4(left.r, right.g, right.b, max(left.a, right.a));
+    float4 result = left;
+    if (options.z != 0) {
+        float4 right = fetchPixel(rightImage, rightCoverage, int2(p-sourceWindow[1].xy),
+                                  sourceWindow[1].zw, (flags & 2) != 0);
+        result = float4(left.r, right.g, right.b, max(left.a, right.a));
+    }
+    if ((flags & 8) != 0) result *= opacityMask.Load(int3(p, 0));
+    return result;
 }
 float4 sampleSource(float2 p, uint flags) {
     if (options.y == 0) return fetchSource(int2(floor(p)), flags);
@@ -179,6 +185,8 @@ struct HdrRenderer::Impl {
         ComPtr<ID3D11ShaderResourceView> color, coverage;
     } textures[2];
     ComPtr<ID3D11ShaderResourceView> checker, markers;
+    ComPtr<ID3D11ShaderResourceView> opacity;
+    std::shared_ptr<const MaskPlane> mask;
     qint64 checkerKey = 0;
     QSize size;
 
@@ -187,6 +195,7 @@ struct HdrRenderer::Impl {
         if (context) context->ClearState();
         for (auto& texture : textures) texture = Texture();
         checker.Reset(); markers.Reset(); checkerKey = 0;
+        opacity.Reset(); mask.reset();
         target.Reset(); swapChain.Reset(); rasterizer.Reset();
         constants.Reset(); pixel.Reset(); vertex.Reset();
         // Flush after releasing the swap chain to complete deferred destruction.
@@ -450,6 +459,17 @@ bool HdrRenderer::render(WId window, QSize size, qreal dpr, const HdrPreviewFram
     const auto left = stereo ? data->stereo[0] : data;
     const auto right = stereo ? data->stereo[1] : left;
     if (!state.upload(0, left) || (stereo && !state.upload(1, right))) return false;
+    if (!state.opacity || state.mask != frame.opacity) {
+        const auto mask = frame.opacity;
+        if (mask && (mask->window != data->dataWindow
+            || mask->values.size() != size_t(data->width) * data->height))
+            return state.fail(translate("Invalid HDR mask layout."));
+        const float opaque = 1.f;
+        if (!state.makeTexture(mask ? data->width : 1, mask ? data->height : 1,
+            DXGI_FORMAT_R32_FLOAT, mask ? mask->values.data() : &opaque,
+            mask ? UINT(size_t(data->width) * sizeof(float)) : UINT(sizeof(float)), state.opacity)) return false;
+        state.mask = mask;
+    }
     if (!state.checker || state.checkerKey != checkerboard.cacheKey()) {
         const QImage image = checkerboard.toImage().convertToFormat(QImage::Format_RGBA8888);
         if (!state.makeTexture(image.width(), image.height(), DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -486,14 +506,14 @@ bool HdrRenderer::render(WId window, QSize size, qreal dpr, const HdrPreviewFram
     settings.options[0] = float(gain); settings.options[1] = smooth ? 1.f : 0.f;
     settings.options[2] = stereo ? 1.f : 0.f;
     settings.options[3] = float((!left->deepCoverage.empty() ? 1 : 0)
-      | (!right->deepCoverage.empty() ? 2 : 0) | (!overlay.isNull() ? 4 : 0));
+      | (!right->deepCoverage.empty() ? 2 : 0) | (!overlay.isNull() ? 4 : 0) | (frame.opacity ? 8 : 0));
     state.context->UpdateSubresource(state.constants.Get(), 0, nullptr, &settings, 0, 0);
     ID3D11Buffer* buffer = state.constants.Get();
     state.context->PSSetConstantBuffers(0, 1, &buffer);
     ID3D11ShaderResourceView* views[] = {state.textures[0].color.Get(),
       state.textures[stereo ? 1 : 0].color.Get(), state.textures[0].coverage.Get(),
-      state.textures[stereo ? 1 : 0].coverage.Get(), state.checker.Get(), state.markers.Get()};
-    state.context->PSSetShaderResources(0, 6, views);
+      state.textures[stereo ? 1 : 0].coverage.Get(), state.checker.Get(), state.markers.Get(), state.opacity.Get()};
+    state.context->PSSetShaderResources(0, 7, views);
     ID3D11RenderTargetView* target = state.target.Get();
     state.context->OMSetRenderTargets(1, &target, nullptr);
     D3D11_VIEWPORT viewport = {};

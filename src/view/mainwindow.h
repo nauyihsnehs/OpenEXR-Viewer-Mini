@@ -68,6 +68,7 @@ class QMoveEvent;
 class QShowEvent;
 class HdrRenderer;
 class MinimalImageWidget;
+class MaskingControls;
 class QActionGroup;
 class QMenu;
 #ifdef _WIN32
@@ -170,6 +171,7 @@ class MainWindow: public QMainWindow
     void             updateFileTabPresentation();
     void             copyActiveImage(bool fullResolution);
     void finishCropEditing(bool apply = false);
+    void finishMaskEditing();
     void leaveMinimalView();
     void bindMinimalModel(const FramebufferModel* model);
     void resizeMinimalView(double zoom);
@@ -211,6 +213,9 @@ class MainWindow: public QMainWindow
     QStackedWidget* m_workspace = nullptr;
     QWidget* m_welcomePage = nullptr;
     QToolBar* m_workspaceToolbar = nullptr;
+    QAction* m_maskAction = nullptr;
+    QAction* m_cancelMaskAction = nullptr;
+    QPointer<MaskingControls> m_maskControls;
     MinimalImageWidget* m_minimalPage = nullptr;
     QPointer<GraphicsView> m_completeView;
     QPointer<QWidget> m_minimalPreview;

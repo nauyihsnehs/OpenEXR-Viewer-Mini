@@ -101,9 +101,20 @@ class ImageFileWidget: public QWidget
     void setStereoMode(StereoMode mode);
     QRect cropRect() const { return m_cropRect; }
     void setCropRect(const QRect& crop);
+    const MaskState& maskState() const { return m_maskState; }
+    void setMaskState(const MaskState& state);
+    void loadMaskFile(const QString& path, int part = 0, const QString& channel = {});
+    void cancelMaskLoad();
+    bool pickMaskColor(const FramebufferModel* model, int x, int y);
+    bool isMaskLoading() const { return bool(m_maskCancel); }
+    QString maskLoadStatus() const { return m_maskLoadStatus; }
+    std::shared_ptr<const MaskFile> maskFileSelection() const
+    { return m_maskCandidate ? m_maskCandidate : m_maskState.file; }
 
   signals:
     void cropChanged();
+    void maskChanged();
+    void maskLoadChanged();
     void previewGeometryAboutToChange();
     void minimalViewRequested();
     void openFileOnDropEvent(const QString& filename);
@@ -211,6 +222,11 @@ class ImageFileWidget: public QWidget
     std::unique_ptr<PreparedPreview> m_pendingStereo;
     ResolutionLevel m_resolutionLevel;
     QRect m_cropRect;
+    MaskState m_maskState;
+    Cancellation m_maskCancel;
+    unsigned m_maskGeneration = 0;
+    QString m_maskLoadStatus;
+    std::shared_ptr<const MaskFile> m_maskCandidate;
     std::vector<ResolutionLevel> m_resolutionLevels = {{0, 0}};
     unsigned m_preparationGeneration = 0;
     StereoMode m_stereoMode = StereoDefault;

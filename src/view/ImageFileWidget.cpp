@@ -66,6 +66,7 @@
 #include <OpenEXR/ImfHeader.h>
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -334,6 +335,7 @@ ImageFileWidget::ImageFileWidget(std::istream& stream, QWidget* parent)
 
 ImageFileWidget::~ImageFileWidget()
 {
+    cancelMaskLoad();
     cancelInputOpen();
     m_refresh.reset();
     disconnect(m_mdiArea, nullptr, this, nullptr);
@@ -538,6 +540,80 @@ void ImageFileWidget::setCropRect(const QRect& crop)
     emit cropChanged();
 }
 
+void ImageFileWidget::setMaskState(const MaskState& state)
+{
+    if (!isDocumentReady() || isRefreshInProgress()) return;
+    cancelMaskLoad();
+    m_maskState = state;
+    for (auto* window : m_mdiArea->subWindowList()) {
+        auto* model = const_cast<FramebufferModel*>(framebufferModel(window));
+        if (model) model->setMaskState(state);
+    }
+    if (m_pendingStereo) m_pendingStereo->model->setMaskState(state);
+    emit maskChanged();
+}
+
+void ImageFileWidget::cancelMaskLoad()
+{
+    ++m_maskGeneration;
+    if (m_maskCancel) m_maskCancel->store(true);
+    const bool changed = m_maskCancel || m_maskCandidate || !m_maskLoadStatus.isEmpty();
+    m_maskCancel.reset();
+    m_maskCandidate.reset();
+    m_maskLoadStatus.clear();
+    if (changed) emit maskLoadChanged();
+}
+
+void ImageFileWidget::loadMaskFile(const QString& path, int part, const QString& channel)
+{
+    if (!isDocumentReady() || isRefreshInProgress() || path.isEmpty()) return;
+    cancelMaskLoad();
+    const unsigned generation = m_maskGeneration;
+    m_maskCancel = std::make_shared<std::atomic_bool>(false);
+    const auto cancel = m_maskCancel;
+    m_maskLoadStatus = tr("Loading mask…");
+    emit maskLoadChanged();
+    auto* watcher = new QFutureWatcher<Masking::LoadResult>(this);
+    connect(watcher, &QFutureWatcher<Masking::LoadResult>::finished, this, [this, watcher, generation] {
+        const auto result = watcher->result();
+        watcher->deleteLater();
+        if (generation != m_maskGeneration) return;
+        m_maskCancel.reset();
+        if (!isDocumentReady() || isRefreshInProgress()) { cancelMaskLoad(); return; }
+        m_maskCandidate = result.file ? result.file : result.candidate;
+        m_maskLoadStatus = result.error;
+        if (result.file) {
+            auto state = m_maskState;
+            state.file = result.file;
+            state.mode = MaskState::File;
+            state.inverted = false;
+            const auto* model = activeFramebufferModel();
+            m_maskLoadStatus = Masking::unavailable(state, model ? model->maskReferenceSize() : QSize());
+            if (m_maskLoadStatus.isEmpty()) { setMaskState(state); return; }
+        }
+        if (m_maskLoadStatus.isEmpty()) m_maskLoadStatus = tr("Unable to load mask.");
+        m_maskLoadStatus = tr("Mask unchanged: %1").arg(m_maskLoadStatus);
+        emit maskLoadChanged();
+    });
+    watcher->setFuture(QtConcurrent::run(imageLoadPool(), [path, part, channel, cancel] {
+        return Masking::load(path, part, channel, cancel);
+    }));
+}
+
+bool ImageFileWidget::pickMaskColor(const FramebufferModel* model, int x, int y)
+{
+    if (!model || model != activeFramebufferModel() || isRefreshInProgress()) return false;
+    const auto sample = model->maskSample(x, y);
+    if (!sample.valid) return false;
+    auto state = m_maskState;
+    state.mode = MaskState::ColorKey;
+    state.inverted = false;
+    if (sample.scalar) state.scalar = sample.values[0];
+    else state.color = sample.values;
+    setMaskState(state);
+    return true;
+}
+
 ResolutionLevel ImageFileWidget::requestedResolutionLevel() const
 {
     return m_refresh ? m_refresh->saved.level : m_resolutionLevel;
@@ -584,6 +660,7 @@ void ImageFileWidget::setResolutionLevel(ResolutionLevel level)
 
 void ImageFileWidget::prepareDocument(ResolutionLevel level, bool reopen, std::shared_ptr<ExrInput> input)
 {
+    cancelMaskLoad();
     emit previewGeometryAboutToChange();
     cancelInputOpen();
     for (auto* model : findChildren<FramebufferModel*>()) model->endProjectionInteraction();
@@ -1018,6 +1095,15 @@ static RGBFramebufferModel::Input colorInput(const LayerItem* item)
     return input;
 }
 
+static QSize maskReferenceSize(const Imf::Header& header)
+{
+    const auto window = header.displayWindow();
+    const int64_t width = int64_t(window.max.x) - window.min.x + 1;
+    const int64_t height = int64_t(window.max.y) - window.min.y + 1;
+    return width > 0 && height > 0 && width <= std::numeric_limits<int>::max()
+      && height <= std::numeric_limits<int>::max() ? QSize(int(width), int(height)) : QSize();
+}
+
 ImageFileWidget::PreparedPreview ImageFileWidget::createStereoPreview(OpenEXRImage* source, ResolutionLevel level)
 {
     const auto pair = source->getLayerModel()->stereoLayers(level);
@@ -1033,6 +1119,8 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createStereoPreview(OpenEXRIma
            compressionDescription(source->header(pair.eyes[1]->getPart()).compression()));
     std::unique_ptr<RGBFramebufferWidget> widget(new RGBFramebufferWidget(this));
     auto* model = new RGBFramebufferModel("", RGBFramebufferModel::Layer_RGB, widget.get());
+    model->setMaskReferenceSize(maskReferenceSize(source->header(pair.eyes[0]->getPart())));
+    model->setMaskState(m_maskState);
     if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
     widget->setPreviewMode(m_rgbPreviewMode);
     configureFramebuffer(widget.get(), model, this);
@@ -1076,6 +1164,8 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createPreview(
           new YFramebufferWidget(this));
         auto* model
           = new YFramebufferModel(item->getOriginalFullName(), widget.get());
+        model->setMaskReferenceSize(maskReferenceSize(source->header(partId)));
+        model->setMaskState(m_maskState);
         if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
         configureFramebuffer(widget.get(), model, this);
         model->load(source->sharedEXR(), partId, level);
@@ -1091,6 +1181,8 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createPreview(
       item->getOriginalFullName(),
       input.layout,
       widget.get());
+    model->setMaskReferenceSize(maskReferenceSize(source->header(partId)));
+    model->setMaskState(m_maskState);
     if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
     widget->setPreviewMode(m_rgbPreviewMode);
     configureFramebuffer(widget.get(), model, this);
@@ -1342,6 +1434,8 @@ QString ImageFileWidget::framebufferStatusText(QMdiSubWindow* subWindow) const
     fields << subWindow->property("pixelType").toString();
     fields << subWindow->property("compressionShort").toString();
     fields << framebufferSizeText(model);
+    if (model && m_maskState.mode != MaskState::Off)
+        fields << (model->maskError().isEmpty() ? tr("Masking enabled") : tr("Mask not applied"));
     fields << "min " + framebufferDatasetValueText(model, true);
     fields << "max " + framebufferDatasetValueText(model, false);
 
@@ -1372,6 +1466,8 @@ ImageFileWidget::framebufferStatusToolTip(QMdiSubWindow* subWindow) const
     lines << "Pixel type: " + subWindow->property("pixelType").toString();
     lines << "Compression: " + subWindow->property("compression").toString();
     lines << "Size: " + framebufferSizeText(model);
+    if (model && m_maskState.mode != MaskState::Off)
+        lines << (model->maskError().isEmpty() ? tr("Masking enabled (source statistics unchanged).") : model->maskError());
     lines << "Source finite min: " + framebufferDatasetValueText(model, true);
     lines << "Source finite max: " + framebufferDatasetValueText(model, false);
 

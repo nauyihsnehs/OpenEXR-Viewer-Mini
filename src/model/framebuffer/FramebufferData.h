@@ -26,6 +26,8 @@ struct FramebufferData {
     std::vector<float> pixels;
     // Populated when YC reconstruction or RGB gamut conversion changes values.
     std::vector<float> sourcePixels;
+    // YC reconstructed in its source gamut, retained for masked RGB export.
+    std::vector<float> sourceRgbPixels;
     std::shared_ptr<const DeepSamples> deep;
     std::array<std::string, 4> deepChannels;
     bool deepScalar = false;

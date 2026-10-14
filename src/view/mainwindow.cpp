@@ -46,6 +46,7 @@
 #include <view/about.h>
 #include <io/ImageSave.h>
 #include <view/SaveImageDialog.h>
+#include <view/MaskingControls.h>
 
 #include <cassert>
 
@@ -432,6 +433,16 @@ MainWindow::MainWindow(QWidget* parent)
     m_cancelCropAction->setEnabled(false);
     connect(m_cancelCropAction, &QAction::triggered, this, [this] { finishCropEditing(); });
     addAction(m_cancelCropAction);
+    m_cancelMaskAction = new QAction(tr("Cancel Mask Selection"), this);
+    m_cancelMaskAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    m_cancelMaskAction->setShortcut(QKeySequence(Qt::Key_Escape));
+    m_cancelMaskAction->setEnabled(false);
+    connect(m_cancelMaskAction, &QAction::triggered, this, [this] {
+        if (m_maskControls && m_maskControls->picking()) m_maskControls->cancelPicking();
+        else finishMaskEditing();
+        updateShowActions();
+    });
+    addAction(m_cancelMaskAction);
     setAcceptDrops(true);
 
     m_openFileTabs->setMovable(true);
@@ -482,6 +493,7 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+    finishMaskEditing();
     finishCropEditing();
 #ifdef _WIN32
     qApp->removeNativeEventFilter(m_windowsWindowFrameFilter.get());
@@ -531,6 +543,27 @@ void MainWindow::setupWorkspace()
     toolbar->addAction(ui->action_Open);
     toolbar->addAction(ui->action_Save);
     toolbar->addAction(ui->action_Crop);
+    m_maskAction = new QAction(tr("Mask"), this);
+    m_maskAction->setObjectName("action_Masking");
+    m_maskAction->setShortcut(QKeySequence(Qt::Key_M));
+    m_maskAction->setCheckable(true);
+    decorate(m_maskAction, ViewerIcons::Mask, tr("Mask"));
+    toolbar->addAction(m_maskAction);
+    ui->menu_View->addAction(m_maskAction);
+    connect(m_maskAction, &QAction::triggered, this, [this] {
+        updateShowActions();
+        if (!m_maskControls) return;
+        if (!m_maskControls->isHidden()) { finishMaskEditing(); updateShowActions(); return; }
+        finishCropEditing();
+        auto* document = currentFileWidget();
+        if (!document || document->isRefreshInProgress() || !document->activeFramebufferModel()) return;
+        auto* view = m_minimalView && m_minimalPage ? m_minimalPage->view() : document->activeGraphicsView();
+        m_maskControls->setContext(document, view);
+        m_maskControls->show();
+        layout()->activate();
+        updateShowActions();
+        if (m_minimalView) resizeMinimalView(m_minimalPage->view()->viewState().zoom);
+    });
     toolbar->addSeparator();
     toolbar->addAction(ui->action_ModeExposure);
     toolbar->addAction(ui->action_ModeToneMapping);
@@ -928,6 +961,7 @@ ImageFileWidget* MainWindow::currentFileWidget() const
 
 void MainWindow::on_action_Crop_triggered()
 {
+    finishMaskEditing();
     if (m_cropView) {
         finishCropEditing();
         return;
@@ -994,13 +1028,28 @@ void MainWindow::finishCropEditing(bool apply)
 
 void MainWindow::on_action_ResetCrop_triggered()
 {
+    finishMaskEditing();
     finishCropEditing();
     if (auto* document = currentFileWidget()) document->setCropRect(QRect());
 }
 
+void MainWindow::finishMaskEditing()
+{
+    if (!m_maskControls) return;
+    const bool visible = !m_maskControls->isHidden();
+    m_maskControls->closeControls();
+    m_cancelMaskAction->setEnabled(false);
+    m_maskAction->setChecked(false);
+    if (!m_cropView) ui->action_Quit->setShortcut(QKeySequence(Qt::Key_Escape));
+    if (visible && m_minimalView && m_minimalPage && !m_switchingMinimalView) {
+        layout()->activate();
+        resizeMinimalView(m_minimalPage->view()->viewState().zoom);
+    }
+}
+
 void MainWindow::copyActiveImage(bool fullResolution)
 {
-    if (m_cropView) return;
+    if (m_cropView || (m_maskControls && m_maskControls->picking())) return;
     ImageFileWidget*        widget = currentFileWidget();
     const FramebufferModel* model
       = widget ? widget->activeFramebufferModel() : nullptr;
@@ -1055,11 +1104,47 @@ void MainWindow::updateShowActions()
     const FramebufferModel* model
       = widget ? widget->activeFramebufferModel() : nullptr;
     const bool editingCrop = bool(m_cropView);
-    const bool copyEnabled = !editingCrop && model && model->isFullPreviewReady();
+    auto* activeView = m_minimalView && m_minimalPage ? m_minimalPage->view()
+      : widget ? widget->activeGraphicsView() : nullptr;
+    auto* maskControls = activeView ? activeView->parentWidget()->findChild<MaskingControls*>(
+      QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    if (m_maskControls != maskControls) {
+        if (m_maskControls) {
+            disconnect(m_maskControls, nullptr, this, nullptr);
+            m_maskControls->closeControls();
+        }
+        m_maskControls = maskControls;
+        if (maskControls) {
+            connect(maskControls, &MaskingControls::finished, this, [this] {
+                finishMaskEditing();
+                updateShowActions();
+            });
+            connect(maskControls, &MaskingControls::interactionChanged, this, &MainWindow::updateShowActions);
+        }
+    }
+    if (m_maskControls) {
+        m_maskControls->setContext(widget, activeView);
+        if (!model || !widget->isDocumentReady() || widget->isRefreshInProgress()) finishMaskEditing();
+    }
+    const bool maskOpen = m_maskControls && !m_maskControls->isHidden();
+    const bool picking = m_maskControls && m_maskControls->picking();
+    if (m_cancelMaskAction) m_cancelMaskAction->setEnabled(maskOpen);
+    ui->action_Quit->setShortcut(editingCrop || maskOpen ? QKeySequence() : QKeySequence(Qt::Key_Escape));
+    if (m_maskAction) {
+        m_maskAction->setEnabled(widget && widget->isDocumentReady()
+          && !widget->isRefreshInProgress() && model && model->isImageLoaded());
+        m_maskAction->setChecked(maskOpen);
+        const QString error = model ? model->maskError() : QString();
+        m_maskAction->setToolTip(!error.isEmpty() ? error : widget && widget->maskState().mode != MaskState::Off
+          ? tr("Mask enabled — shared by all layers and channels (M)") : tr("Mask (M)"));
+        m_maskAction->setIconText(error.isEmpty() ? tr("Mask") : tr("Mask not applied"));
+        m_maskAction->setIcon(ViewerIcons::icon(ViewerIcons::Mask, error.isEmpty() ? QColor() : QColor(Qt::red)));
+    }
+    const bool copyEnabled = !editingCrop && !picking && model && model->isFullPreviewReady();
     ui->action_Refresh->setEnabled(widget && widget->isDocumentReady()
       && !widget->isStream() && !widget->isRefreshInProgress());
 
-    ui->action_Save->setEnabled(!editingCrop && model && !model->getLoadedImage().isNull());
+    ui->action_Save->setEnabled(!editingCrop && !picking && model && !model->getLoadedImage().isNull());
     ui->action_CopyImage->setEnabled(copyEnabled);
     ui->action_CopyImageFullResolution->setEnabled(copyEnabled);
     ui->action_CopyImageFullResolution->setToolTip(tr("Copy the current preview, including its crop, at full output resolution."));
@@ -1207,6 +1292,7 @@ void MainWindow::addFileTab(ImageFileWidget* fileWidget, const QString& title)
     });
     connect(fileWidget, &ImageFileWidget::minimalViewRequested,
             this, &MainWindow::toggleMinimalView);
+    connect(fileWidget, &ImageFileWidget::maskChanged, this, &MainWindow::updateShowActions);
     applyPanelVisibility(fileWidget);
     fileWidget->setRgbPreviewMode(m_rgbPreviewMode);
     connect(
@@ -1230,6 +1316,7 @@ void MainWindow::addFileTab(ImageFileWidget* fileWidget, const QString& title)
       this,
       &MainWindow::updateShowActions);
     connect(fileWidget, &ImageFileWidget::previewsAboutToBeReplaced, this, [this, fileWidget] {
+        if (currentFileWidget() == fileWidget) finishMaskEditing();
         if (!m_minimalView || currentFileWidget() != fileWidget) return;
         m_rebindingMinimalModel = true;
         m_minimalReloadZoom = m_minimalPage->view()->viewState().zoom;
@@ -1284,6 +1371,7 @@ QRect MainWindow::availableScreenGeometry(const QPoint& center) const
 void MainWindow::toggleMinimalView()
 {
     if (m_switchingMinimalView) return;
+    finishMaskEditing();
     finishCropEditing();
     if (m_minimalView) {
         leaveMinimalView();
@@ -1340,6 +1428,7 @@ void MainWindow::toggleMinimalView()
     move(center - QPoint(width() / 2, height() / 2));
     resizeMinimalView(m_completeViewState.zoom);
     m_minimalPage->view()->setFocus(Qt::OtherFocusReason);
+    updateShowActions();
 }
 
 void MainWindow::bindMinimalModel(const FramebufferModel* model)
@@ -1379,8 +1468,9 @@ void MainWindow::bindMinimalModel(const FramebufferModel* model)
 void MainWindow::leaveMinimalView()
 {
     if (!m_minimalView || m_switchingMinimalView) return;
-    finishCropEditing();
     QScopedValueRollback<bool> switching(m_switchingMinimalView, true);
+    finishMaskEditing();
+    finishCropEditing();
     m_minimalView = false;
     m_rebindingMinimalModel = false;
     for (const auto& connection : m_minimalConnections) disconnect(connection);
@@ -1418,7 +1508,8 @@ void MainWindow::resizeMinimalView(double zoom)
     QScopedValueRollback<bool> resizing(m_resizingMinimalView, true);
     const QPoint center = frameGeometry().center();
     const QRect available = availableScreenGeometry(center);
-    const int footer = m_minimalPage->footerHeight();
+    const int footer = m_minimalPage->footerHeight()
+      + (m_maskControls && !m_maskControls->isHidden() ? m_maskControls->sizeHint().height() : 0);
     auto* view = m_minimalPage->view();
     const QRectF canvas = view->previewGeometry().sceneWindow();
     const double imageWidth = canvas.width();
@@ -1530,7 +1621,7 @@ void MainWindow::on_action_Open_triggered()
 
 void MainWindow::on_action_Save_triggered()
 {
-    if (m_cropView) return;
+    if (m_cropView || (m_maskControls && m_maskControls->picking())) return;
     ImageFileWidget*        widget = currentFileWidget();
     const FramebufferModel* model
       = widget ? widget->activeFramebufferModel() : nullptr;
@@ -1565,14 +1656,19 @@ void MainWindow::on_action_Save_triggered()
     }
     const auto environment = std::make_shared<EnvironmentProjection::Snapshot>(model->projectionSnapshot());
     const auto preview = std::make_shared<PreviewImage::Snapshot>(PreviewImage::capture(*model));
+    const auto mask = std::make_shared<Masking::Snapshot>();
+    mask->state = model->maskState();
+    mask->error = model->maskError();
+    if (model->isFullPreviewReady() && model->maskSnapshot()) *mask = *model->maskSnapshot();
     dialog.setEnvironmentSource(*environment);
     dialog.setResolutionLevelInfo(savedLevel, multilevel);
     dialog.setDeepSourceInfo(model && bool(model->deepSamples()), deepSource);
     dialog.setHdrDisplayPreview(bool(model->hdrPreview()));
-    const auto updateSource = [&dialog, guardedModel, guardedImage, preview, environment] {
+    const auto updateSource = [&dialog, guardedModel, guardedImage, preview, environment, mask] {
         if (guardedModel && guardedModel->isFullPreviewReady() && preview->image.isNull()) {
             *preview = PreviewImage::capture(*guardedModel);
             *environment = guardedModel->projectionSnapshot();
+            if (guardedModel->maskSnapshot()) *mask = *guardedModel->maskSnapshot();
             dialog.setEnvironmentSource(*environment);
             dialog.setHdrDisplayPreview(bool(guardedModel->hdrPreview()));
         }
@@ -1581,6 +1677,8 @@ void MainWindow::on_action_Save_triggered()
           guardedModel && !preview->image.isNull(),
           guardedModel ? guardedModel->errorString() : QString(),
           guardedModel && guardedModel->isDerivedPreview());
+        dialog.setMaskInfo(mask->state.mode != MaskState::Off,
+          mask->state.mode == MaskState::Off || bool(mask->opacity), mask->error);
     };
     updateSource();
     connect(model, &FramebufferModel::readinessChanged, &dialog, updateSource);
@@ -1597,7 +1695,7 @@ void MainWindow::on_action_Save_triggered()
       &dialog,
       &SaveImageDialog::saveRequested,
       &dialog,
-      [this, &dialog, guardedModel, guardedImage, updateSource, savedLevel, savedCrop, environment, preview]() {
+      [this, &dialog, guardedModel, guardedImage, updateSource, savedLevel, savedCrop, environment, preview, mask]() {
           updateSource();
           if (!guardedModel || !guardedImage || !guardedModel->isImageLoaded()) return;
           ImageSave::Source source;
@@ -1607,6 +1705,7 @@ void MainWindow::on_action_Save_triggered()
           source.activeCrop = savedCrop;
           source.environment = environment;
           source.preview = preview;
+          source.mask = mask;
           ImageSave::Options options    = dialog.options();
           if (options.target == ImageSave::TargetPreview && preview->image.isNull())
               return;
@@ -1654,6 +1753,7 @@ void MainWindow::on_action_CopyImageFullResolution_triggered()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    finishMaskEditing();
     finishCropEditing();
     leaveMinimalView();
     writeSettings();
@@ -1914,6 +2014,7 @@ void MainWindow::readSettings()
     // keep the window hidden until main() performs its first show().
     setWindowState(Qt::WindowNoState);
     restoreState(settings.value("state").toByteArray());
+    finishMaskEditing();
 
     m_splitterImageState = settings.value("inspectorV1/splitterImage").toByteArray();
     m_inspectorSplitterState
@@ -2027,6 +2128,7 @@ void MainWindow::on_action_Refresh_triggered()
 
 void MainWindow::onCurrentChanged(int index)
 {
+    finishMaskEditing();
     finishCropEditing();
     queueHdrAvailabilityProbe();
     if (!m_switchingMinimalView) leaveMinimalView();

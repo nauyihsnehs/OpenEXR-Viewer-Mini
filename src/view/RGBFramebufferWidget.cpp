@@ -34,6 +34,7 @@
 #include "CropIndicator.h"
 #include "NonFiniteIndicator.h"
 #include "DepthRangeWidget.h"
+#include "MaskingControls.h"
 #include "ProjectionControls.h"
 #include "ResolutionLevelWidget.h"
 #include <QSignalBlocker>
@@ -124,6 +125,7 @@ RGBFramebufferWidget::RGBFramebufferWidget(QWidget* parent)
     ui->toneParamsLayout->setHorizontalSpacing(12);
     ui->graphicsView->watchOutsideZoom(this, ui->horizontalLayout_2);
     ui->verticalLayout->insertWidget(1, new DepthRangeWidget(this));
+    ui->verticalLayout->insertWidget(2, new MaskingControls(this));
     connect(ui->graphicsView, &GraphicsView::minimalViewRequested,
             this, &RGBFramebufferWidget::minimalViewRequested);
     connect(ui->graphicsView, &GraphicsView::resetParametersRequested,

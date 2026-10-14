@@ -66,6 +66,10 @@ class GraphicsView: public QGraphicsView
     void endCropEditing(bool restoreState = true);
     QRect cropCandidate() const { return _cropCandidate; }
     bool cropEditing() const { return _cropEditing; }
+    const FramebufferModel* framebufferModel() const { return _model.data(); }
+    bool beginMaskPicking();
+    void endMaskPicking();
+    bool maskPicking() const { return _maskPicking; }
     PreviewImage::Geometry previewGeometry() const;
 
   public slots:
@@ -90,6 +94,8 @@ class GraphicsView: public QGraphicsView
     void imageWindowMoveRequested(const QPoint& position);
     void hdrStatusChanged();
     void cropEditingInvalidated();
+    void maskPickingChanged();
+    void maskPixelPicked(int x, int y);
 
   protected:
     bool eventFilter(QObject* object, QEvent* event) override;
@@ -125,6 +131,10 @@ class GraphicsView: public QGraphicsView
     void endCropDrag();
     void centerCropCanvas();
     bool _cropEditing = false;
+    bool _maskPicking = false;
+    bool _maskPress = false;
+    bool _maskPickedClick = false;
+    QPoint _maskPressPosition;
     bool _centeringCrop = false;
     QRect _cropCandidate, _cropBounds;
     int _cropDragPart = 0;
@@ -138,6 +148,7 @@ class GraphicsView: public QGraphicsView
     void updateCheckerboard();
     void updateViewport();
     bool imageContains(const QPoint& position) const;
+    bool pixelAt(const QPoint& position, QPoint& local) const;
     void queryPixelAt(const QPoint& position);
     void zoomWheel(double steps, const QPoint& anchor);
     void endProjectionGesture();

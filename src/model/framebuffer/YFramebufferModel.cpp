@@ -132,6 +132,8 @@ void YFramebufferModel::updateImage()
 {
     if (!isImageLoaded()) return;
     const auto   source   = m_data;
+    const auto mask = maskState();
+    const auto referenceSize = maskReferenceSize();
     const auto projection = projectionInput();
     const auto range = depthRange();
     const bool automatic = m_automaticRange;
@@ -139,7 +141,7 @@ void YFramebufferModel::updateImage()
     const double maximum  = m_max;
     const auto   colormap = m_cmap;
     requestRender(
-      [source, projection, range, automatic, minimum, maximum, colormap](const Cancellation& cancel, const Progress& progress) -> RenderResult {
+      [source, projection, range, automatic, minimum, maximum, colormap, mask, referenceSize](const Cancellation& cancel, const Progress& progress) -> RenderResult {
           const auto data = DeepPreview::compose(source, range, cancel, progress);
           if (!data || cancel->load()) return {};
           const bool finite = data->deep ? data->hasFiniteDisplay : data->hasFiniteSamples;
@@ -179,6 +181,6 @@ void YFramebufferModel::updateImage()
               }
               return cancel->load() ? QImage() : image;
           };
-          return renderProjection(data, projection, mapper, cancel, progress);
+          return renderProjection(data, projection, mapper, cancel, progress, mask, referenceSize);
       });
 }

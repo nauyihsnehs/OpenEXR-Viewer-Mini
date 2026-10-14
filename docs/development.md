@@ -219,6 +219,24 @@ Preserve these boundaries when editing:
   emits the crop canvas with black gaps. Unaligned sampled EXR crops expand affected
   channels to 1x1 sampling. Only a successful level commit clears the document crop.
   Projected previews and Layered Source/conversion/bracket outputs ignore it.
+- Mask state belongs to the document; each model receives the same immutable file
+  data and its Part's level-0 Display Window size. Each preview embeds a normal
+  Mask controls widget below its parameters and above its image; minimal view
+  places it above the image. It is not registered with the window toolbar layout.
+  Controls bind to the shared document; imports live in ImageFileWidget, with
+  cancellation and generation checks, committing only valid candidates. Pixel
+  picking and color-key evaluation share the same linear sample helper. A shared
+  absolute tolerance (default 0) compares each RGB component or the scalar with
+  an inclusive boundary; subtraction uses double precision to avoid FLOAT overflow.
+  The compact numeric field updates the document state and rendered snapshots;
+  projected clicks map to the nearest native sample. Picking cancels on source/view
+  changes and suppresses drag, reset and double-click gestures. A render publishes its
+  native mask snapshot and independent output opacity with the image. Projection
+  maps a separate scalar plane through the existing sampler; HDR multiplies each
+  source tap by opacity before interpolation. Raw pixels and diagnostic data are
+  never masked in place. Export captures the committed mask with the preview;
+  only Preview and flat Active Source EXR consume it. Original source color data
+  reconstructed from YC is retained before gamut conversion for masked RGB export.
 - Flat EXR output slices match the header's HALF/FLOAT type. HALF output owns
   converted samples through each write; FLOAT binds the existing source buffer.
   Do not assume the output API converts a FLOAT slice into a HALF channel.
