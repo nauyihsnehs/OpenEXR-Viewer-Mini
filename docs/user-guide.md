@@ -429,7 +429,8 @@ Both `#?RADIANCE` and `#?RGBE` are accepted, including flat, modern channel RLE,
 legacy RLE, either scan axis and all directions. Linear RGB has alpha one;
 RGB/R/G/B views are available. XYZE reports an error. There is no source alpha or
 resolution pyramid. Attributes retain original header fields and resolution.
-Valid `PRIMARIES` drive display conversion; absent primaries use linear sRGB.
+Valid `PRIMARIES` drive display conversion; absent or all-zero primaries use
+linear sRGB. Other malformed or singular primaries are rejected.
 `EXPOSURE`/`COLORCORR` are descriptive and are not reapplied. Cumulative Radiance
 `PIXASPECT` is height/width and is inverted for display. Source EXR export produces
 one RGB part. Explorer integration remains EXR-only.

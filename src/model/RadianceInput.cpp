@@ -39,7 +39,7 @@ std::istringstream values(const QByteArray& text)
     return stream;
 }
 
-Imf::Chromaticities primaries(const QByteArray& text)
+bool primaries(const QByteArray& text, Imf::Chromaticities& chromaticities)
 {
     auto stream = values(text);
     float p[8];
@@ -49,6 +49,9 @@ Imf::Chromaticities primaries(const QByteArray& text)
     std::string trailing;
     if (stream >> trailing)
         throw std::runtime_error("Invalid Radiance PRIMARIES.");
+    // Treat all-zero primaries from Photoshop as unspecified.
+    if (std::all_of(p, p + 8, [](float value) { return value == 0.f; }))
+        return false;
     for (int i = 1; i < 8; i += 2)
         if (p[i] == 0.f) throw std::runtime_error("Invalid Radiance PRIMARIES.");
     const double determinant = double(p[0]) * (p[3] - p[5])
@@ -64,7 +67,8 @@ Imf::Chromaticities primaries(const QByteArray& text)
         for (int x = 0; x < 4; ++x)
             if (!std::isfinite(forward[y][x]) || !std::isfinite(inverse[y][x]))
                 throw std::runtime_error("Invalid Radiance PRIMARIES transform.");
-    return result;
+    chromaticities = result;
+    return true;
 }
 
 void readBytes(QFile& file, void* bytes, int count)
@@ -175,8 +179,7 @@ RadianceInput::RadianceInput(const std::shared_ptr<QFile>& file, const Cancellat
                 throw std::runtime_error("Unsupported Radiance encoding; only RGBE is supported (not XYZE).");
             formatFound = true;
         } else if (key == "PRIMARIES") {
-            chromaticities = primaries(value);
-            hasPrimaries = true;
+            hasPrimaries = primaries(value, chromaticities);
         } else if (key == "PIXASPECT") {
             auto stream = values(value);
             double ratio;
