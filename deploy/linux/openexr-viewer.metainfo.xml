@@ -2,17 +2,16 @@
 <component type="desktop-application">
   <id>openexr-viewer</id>
   <name>OpenEXR Viewer</name>
-  <summary>Simple viewer for OpenEXR files with detailed metadata display</summary>
+  <summary>Viewer for OpenEXR and Radiance HDR images with metadata inspection</summary>
   <description>
       <p>
-        A simple viewer for OpenEXR files with detailed metadata probing.
-        You can display various types of layers, automatically combines RGB, Luminance-Chroma and Y layers.
+        Inspect OpenEXR and Radiance HDR images, source channels and metadata.
+        Display color layers and individual channels, and adjust exposure, tone mapping or scalar ranges.
       </p>
   </description>
   <launchable type="desktop-id">openexr-viewer.desktop</launchable>
   <releases>
     <release date="2023-12-09" version="0.6.1" />
-    <release date="2023-05-40" version="0.6.0" />
     <release date="2022-04-04" version="0.5.2"/>
     <release date="2021-09-11" version="0.5.1"/>
     <release date="2021-09-10" version="0.5.0"/>

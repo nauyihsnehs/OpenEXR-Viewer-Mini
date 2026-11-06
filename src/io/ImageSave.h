@@ -81,6 +81,7 @@ namespace ImageSave
     };
 
     enum JpegBackground { BackgroundBlack, BackgroundWhite };
+    enum Resampling { Smooth, Nearest };
 
     struct Options {
         Target  target = TargetPreview;
@@ -89,7 +90,8 @@ namespace ImageSave
         EnvironmentProjection::State projection;
         QSize projectionSize; // Empty selects defaults from the captured source level.
 
-        int maxWidth = 0;
+        QSize outputSize; // Default QSize() keeps the original size and windows.
+        Resampling resampling = Smooth;
         int quality  = 90;
         JpegBackground jpegBackground = BackgroundBlack;
 
@@ -123,6 +125,8 @@ namespace ImageSave
 
     QString     extension(Format format);
     QString     filter(Format format);
+    QSize       baseSize(const Source& source, Target target, Format format);
+    bool        validOutputSize(const QSize& size);
     QStringList outputPaths(const Source& source, const Options& options);
     Result      save(const Source& source, const Options& options);
 }   // namespace ImageSave

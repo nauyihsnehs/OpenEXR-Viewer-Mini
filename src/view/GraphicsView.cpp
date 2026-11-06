@@ -57,6 +57,7 @@
 #include <QComboBox>
 #include <QAbstractSlider>
 #include <QWheelEvent>
+#include <QWindow>
 #include <QShowEvent>
 #include <QScopedValueRollback>
 #ifdef Q_OS_WIN
@@ -905,6 +906,7 @@ void GraphicsView::mousePressEvent(QMouseEvent* event)
       && (event->button() == Qt::LeftButton || event->button() == Qt::MiddleButton)) {
         setFocus(Qt::MouseFocusReason);
         _dragging  = true;
+        _systemMoveAttempted = false;
         _startDrag = event->pos();
         const auto type = _model->requestedProjectionState().type;
         _projectionDragging = event->button() == Qt::LeftButton && imageContains(event->pos())
@@ -991,6 +993,19 @@ void GraphicsView::mouseMoveEvent(QMouseEvent* event)
             return;
         }
         if (_imageWindow) {
+#if !defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+            if (!_systemMoveAttempted) {
+                if ((event->pos() - _startDrag).manhattanLength() < QApplication::startDragDistance()) return;
+                _systemMoveAttempted = true;
+                auto* nativeWindow = window()->windowHandle();
+                if (nativeWindow && nativeWindow->startSystemMove()) {
+                    _dragging = false;
+                    unsetCursor();
+                    event->accept();
+                    return;
+                }
+            }
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             const QPoint globalPosition = event->globalPosition().toPoint();
 #else

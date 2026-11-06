@@ -34,12 +34,11 @@
 #include "FileDrop.h"
 #include "WorkspaceWidgets.h"
 #include "ViewerIcons.h"
-#include "FramebufferInfo.h"
+#include "PreviewInfo.h"
 #include "MinimalImageWidget.h"
-#include "RGBFramebufferWidget.h"
+#include "FramebufferWidget.h"
 #include <util/PreviewImage.h>
 #include <OpenEXR/ImfTileDescription.h>
-#include "YFramebufferWidget.h"
 #include <QShortcut>
 #include <QSignalBlocker>
 #include "./ui_mainwindow.h"
@@ -605,10 +604,6 @@ void MainWindow::setupTitleBar()
       | Qt::WindowTitleHint | Qt::WindowSystemMenuHint
       | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint
       | Qt::WindowCloseButtonHint);
-#else
-    setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
-#endif
-
     m_titleBar = new QWidget(this);
     m_titleBar->setObjectName("customTitleBar");
     m_titleBar->setAttribute(Qt::WA_StyledBackground, true);
@@ -673,6 +668,9 @@ void MainWindow::setupTitleBar()
 
     updateTitleBarButtons();
     setMenuWidget(m_titleBar);
+#else
+    setWindowFlags(windowFlags() & ~Qt::WindowFlags(Qt::FramelessWindowHint));
+#endif
 }
 
 
@@ -723,7 +721,7 @@ void MainWindow::syncPreviewModeActions()
 {
     const auto* document = currentFileWidget();
     const bool scalar = document
-      && qobject_cast<YFramebufferWidget*>(document->activePreviewWidget());
+      && (document->activePreviewWidget() && document->activePreviewWidget()->isScalar());
     const auto mode = scalar ? RGBFramebufferModel::Preview_ScalarMapping : m_rgbPreviewMode;
     const QSignalBlocker exposure(ui->action_ModeExposure), tone(ui->action_ModeToneMapping),
       mapping(ui->action_ModeScalarMapping), hdr(ui->action_ModeHDR);
@@ -892,7 +890,11 @@ void MainWindow::updateTitleBarButtons()
 
 void MainWindow::updateWindowFrame()
 {
+#ifdef _WIN32
     const bool     frameActive    = !m_minimalView && !isMaximized() && !isFullScreen();
+#else
+    const bool frameActive = false;
+#endif
     const QVariant oldFrameActive = property("windowFrameActive");
 
     setContentsMargins(0, 0, 0, 0);
@@ -1142,7 +1144,7 @@ void MainWindow::updateShowActions()
     }
     const bool copyEnabled = !editingCrop && !picking && model && model->isFullPreviewReady();
     ui->action_Refresh->setEnabled(widget && widget->isDocumentReady()
-      && !widget->isStream() && !widget->isRefreshInProgress());
+      && !widget->isRefreshInProgress());
 
     ui->action_Save->setEnabled(!editingCrop && !picking && model && !model->getLoadedImage().isNull());
     ui->action_CopyImage->setEnabled(copyEnabled);
@@ -1299,7 +1301,7 @@ void MainWindow::addFileTab(ImageFileWidget* fileWidget, const QString& title)
       fileWidget,
       &ImageFileWidget::openFileOnDropEvent,
       this,
-      static_cast<void (MainWindow::*)(const QString&)>(&MainWindow::open));
+      &MainWindow::open);
     connect(
       fileWidget,
       &ImageFileWidget::activeFramebufferChanged,
@@ -1345,7 +1347,7 @@ void MainWindow::addFileTab(ImageFileWidget* fileWidget, const QString& title)
     const int index = m_openFileTabs->addTab(fileWidget, title);
     m_openFileTabs->setTabToolTip(
       index,
-      fileWidget->isStream() ? tr("Stream") : fileWidget->getOpenedFilename());
+      fileWidget->getOpenedFilename());
     m_openFileTabs->setCurrentWidget(fileWidget);
     updateShowActions();
     updateFileTabPresentation();
@@ -1361,9 +1363,13 @@ void MainWindow::queueFileTab(
 
 QRect MainWindow::availableScreenGeometry(const QPoint& center) const
 {
+#ifdef Q_OS_WIN
     for (QScreen* screen : QGuiApplication::screens()) {
         if (screen->geometry().contains(center)) return screen->availableGeometry();
     }
+#else
+    Q_UNUSED(center);
+#endif
     QScreen* screen = windowHandle() ? windowHandle()->screen() : QGuiApplication::primaryScreen();
     return screen ? screen->availableGeometry() : QRect(0, 0, 1024, 768);
 }
@@ -1391,7 +1397,8 @@ void MainWindow::toggleMinimalView()
     m_completeMinimumSize = minimumSize();
     m_completeMaximumSize = maximumSize();
     m_completeToolbarVisible = m_workspaceToolbar->isVisible();
-    m_completeTitleVisible = m_titleBar->isVisible();
+    QWidget* title = m_titleBar ? m_titleBar : ui->menubar;
+    m_completeTitleVisible = title->isVisible();
     m_completeView = view;
     m_completeViewState = view->viewState();
     m_minimalPreview = document->activePreviewWidget();
@@ -1403,7 +1410,7 @@ void MainWindow::toggleMinimalView()
     complete->setParent(this);
     complete->hide();
     m_workspaceToolbar->hide();
-    m_titleBar->hide();
+    if (m_titleBar || !ui->menubar->isNativeMenuBar()) title->hide();
     m_minimalPage = new MinimalImageWidget(this);
     m_minimalPage->setDocument(document);
     m_minimalPage->setSummary(QString(), model);
@@ -1423,7 +1430,7 @@ void MainWindow::toggleMinimalView()
     connect(m_minimalPage->view(), &GraphicsView::controlWheel,
             this, &MainWindow::adjustMinimalParameter);
     connect(m_minimalPage->view(), &GraphicsView::openFileOnDropEvent,
-            this, static_cast<void (MainWindow::*)(const QString&)>(&MainWindow::open));
+            this, &MainWindow::open);
     bindMinimalModel(model);
     move(center - QPoint(width() / 2, height() / 2));
     resizeMinimalView(m_completeViewState.zoom);
@@ -1485,7 +1492,8 @@ void MainWindow::leaveMinimalView()
     m_minimalPreview.clear();
     setCentralWidget(m_workspace);
     m_workspace->show();
-    m_titleBar->setVisible(m_completeTitleVisible);
+    if (m_titleBar || !ui->menubar->isNativeMenuBar())
+        (m_titleBar ? m_titleBar : ui->menubar)->setVisible(m_completeTitleVisible);
     m_workspaceToolbar->setVisible(m_completeToolbarVisible);
     setMinimumSize(m_completeMinimumSize);
     setMaximumSize(m_completeMaximumSize);
@@ -1507,7 +1515,13 @@ void MainWindow::resizeMinimalView(double zoom)
         return;
     QScopedValueRollback<bool> resizing(m_resizingMinimalView, true);
     const QPoint center = frameGeometry().center();
-    const QRect available = availableScreenGeometry(center);
+    QMargins frame;
+#ifndef Q_OS_WIN
+    if (windowHandle()) frame = windowHandle()->frameMargins();
+#endif
+    const QRect available = availableScreenGeometry(center).adjusted(
+      frame.left(), frame.top(), -frame.right(), -frame.bottom());
+    if (available.isEmpty()) return;
     const int footer = m_minimalPage->footerHeight()
       + (m_maskControls && !m_maskControls->isHidden() ? m_maskControls->sizeHint().height() : 0);
     auto* view = m_minimalPage->view();
@@ -1524,7 +1538,9 @@ void MainWindow::resizeMinimalView(double zoom)
     const QSize size(qBound(controlWidth, int(std::ceil(imageWidth * zoom)), available.width()),
                      qBound(1, int(std::ceil(imageHeight * zoom)),
                             qMax(1, available.height() - footer)) + footer);
-    QPoint position = center - QPoint(size.width() / 2, size.height() / 2);
+    QPoint position = center + QPoint((frame.left() - frame.right()) / 2,
+                                      (frame.top() - frame.bottom()) / 2)
+                      - QPoint(size.width() / 2, size.height() / 2);
     position.setX(qBound(available.left(), position.x(), available.right() - size.width() + 1));
     position.setY(qBound(available.top(), position.y(), available.bottom() - size.height() + 1));
     setGeometry(QRect(position, size));
@@ -1546,10 +1562,8 @@ void MainWindow::updateMinimalSummary()
 {
     if (!m_minimalView || !m_minimalModel || !m_minimalPage) return;
     QString parameter;
-    if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(m_minimalPreview.data()))
-        parameter = rgb->currentParameterText();
-    else if (auto* scalar = qobject_cast<YFramebufferWidget*>(m_minimalPreview.data()))
-        parameter = scalar->currentParameterText();
+    if (m_minimalPreview)
+        parameter = m_minimalPreview->currentParameterText();
     const QString file = m_openFileTabs->tabText(m_openFileTabs->currentIndex());
     const auto* document = currentFileWidget();
     const QString layer = document && document->sourceImage()
@@ -1574,37 +1588,25 @@ void MainWindow::updateMinimalSummary()
 
 void MainWindow::resetMinimalParameters()
 {
-    if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(m_minimalPreview.data()))
-        rgb->resetCurrentMode();
-    else if (auto* scalar = qobject_cast<YFramebufferWidget*>(m_minimalPreview.data()))
-        scalar->resetCurrentMode();
+    if (m_minimalPreview)
+        m_minimalPreview->resetCurrentMode();
     resizeMinimalView(1.);
 }
 
 void MainWindow::adjustMinimalParameter(double steps)
 {
-    if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(m_minimalPreview.data()))
-        rgb->onControlWheel(steps);
-    else if (auto* scalar = qobject_cast<YFramebufferWidget*>(m_minimalPreview.data()))
-        scalar->onControlWheel(steps);
+    if (m_minimalPreview)
+        m_minimalPreview->onControlWheel(steps);
     updateMinimalSummary();
 }
 
-
-void MainWindow::open(std::istream& stream)
-{
-    leaveMinimalView();
-    queueFileTab(
-      new ImageFileWidget(stream, m_openFileTabs),
-      tr("Stream"));
-}
 
 void MainWindow::open(const QString& filename)
 {
     leaveMinimalView();
     const QFileInfo info(filename);
     queueFileTab(
-      new ImageFileWidget(info.absoluteFilePath(), m_openFileTabs, true),
+      new ImageFileWidget(info.absoluteFilePath(), m_openFileTabs),
       info.fileName());
 }
 
@@ -1632,7 +1634,7 @@ void MainWindow::on_action_Save_triggered()
                                                      : m_currentOpenedFolder;
     QString base   = "image";
 
-    if (widget && !widget->isStream()) {
+    if (widget) {
         QFileInfo info(widget->getOpenedFilename());
         if (!info.completeBaseName().isEmpty()) base = info.completeBaseName();
         if (!info.absolutePath().isEmpty()) folder = info.absolutePath();
@@ -1664,7 +1666,7 @@ void MainWindow::on_action_Save_triggered()
     dialog.setResolutionLevelInfo(savedLevel, multilevel);
     dialog.setDeepSourceInfo(model && bool(model->deepSamples()), deepSource);
     dialog.setHdrDisplayPreview(bool(model->hdrPreview()));
-    const auto updateSource = [&dialog, guardedModel, guardedImage, preview, environment, mask] {
+    const auto updateSource = [&dialog, guardedModel, guardedImage, preview, environment, mask, savedCrop] {
         if (guardedModel && guardedModel->isFullPreviewReady() && preview->image.isNull()) {
             *preview = PreviewImage::capture(*guardedModel);
             *environment = guardedModel->projectionSnapshot();
@@ -1672,6 +1674,11 @@ void MainWindow::on_action_Save_triggered()
             dialog.setEnvironmentSource(*environment);
             dialog.setHdrDisplayPreview(bool(guardedModel->hdrPreview()));
         }
+        ImageSave::Source source;
+        source.activeModel = guardedModel.data();
+        source.activeCrop = savedCrop;
+        source.preview = preview;
+        dialog.setSourceSizes(source);
         dialog.setSourceState(
           guardedModel && guardedImage && guardedModel->isImageLoaded(),
           guardedModel && !preview->image.isNull(),
@@ -1788,8 +1795,10 @@ void MainWindow::moveEvent(QMoveEvent* event)
 {
     QMainWindow::moveEvent(event);
     queueHdrAvailabilityProbe();
+#ifdef Q_OS_WIN
     if (m_minimalView && !m_switchingMinimalView && !m_resizingMinimalView)
         resizeMinimalView(m_minimalPage->view()->viewState().zoom);
+#endif
 }
 
 void MainWindow::showEvent(QShowEvent* event)
@@ -2100,7 +2109,7 @@ void MainWindow::on_action_ModeHDR_triggered()
 void MainWindow::on_action_ModeScalarMapping_triggered()
 {
     const auto* document = currentFileWidget();
-    if (document && qobject_cast<YFramebufferWidget*>(document->activePreviewWidget())) {
+    if (document && (document->activePreviewWidget() && document->activePreviewWidget()->isScalar())) {
         syncPreviewModeActions();
         return;
     }
@@ -2142,8 +2151,7 @@ void MainWindow::onCurrentChanged(int index)
     }
 
     ui->action_Refresh->setEnabled(
-      !currentFileWidget()->isStream()
-      && !currentFileWidget()->isRefreshInProgress());
+      !currentFileWidget()->isRefreshInProgress());
     ui->action_Close->setEnabled(true);
 
     ImageFileWidget* widget = (ImageFileWidget*)m_openFileTabs->currentWidget();

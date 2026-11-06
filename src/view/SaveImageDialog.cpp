@@ -1,16 +1,19 @@
 #include "SaveImageDialog.h"
 #include "ui_SaveImageDialog.h"
 
-#include "ComboBoxBehavior.h"
+#include "WorkspaceWidgets.h"
 #include "ViewerIcons.h"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -21,6 +24,9 @@ namespace
 {
     bool s_hasLastOptions = false;
     ImageSave::Options s_lastOptions;
+    int s_lastSizeMode = 0;
+    QSize s_lastCustomSize;
+    bool s_lastAspectLocked = true;
 
 
     void setComboData(QComboBox* combo, int data)
@@ -95,7 +101,8 @@ ImageSave::Options SaveImageDialog::options() const
     options.target = target();
     options.format = format();
     options.path = ui->pathEdit->text().trimmed();
-    options.maxWidth = ui->sizeCombo->currentData().toInt();
+    options.outputSize = outputSize();
+    options.resampling = static_cast<ImageSave::Resampling>(ui->resamplingCombo->currentData().toInt());
     options.quality = ui->qualitySpinBox->value();
     options.jpegBackground = static_cast<ImageSave::JpegBackground>(
       ui->jpegBackgroundCombo->currentData().toInt());
@@ -140,6 +147,86 @@ void SaveImageDialog::setResolutionLevelInfo(ResolutionLevel level, bool multile
     ui->resolutionLevelLabel->setToolTip(tr("Only the selected resolution level is exported. EXR output uses scanline storage."));
 }
 
+
+void SaveImageDialog::setSourceSizes(const ImageSave::Source& source)
+{
+    const QSize preview = ImageSave::baseSize(source, ImageSave::TargetPreview, ImageSave::FormatPng);
+    const QSize exr = ImageSave::baseSize(source, ImageSave::TargetActiveOriginal, ImageSave::FormatExr);
+    const QSize hdr = ImageSave::baseSize(source, ImageSave::TargetActiveOriginal, ImageSave::FormatHdr);
+    const QSize bracket = ImageSave::baseSize(source, ImageSave::TargetHdrBracketedImages, ImageSave::FormatPng);
+    if (preview == m_previewSize && exr == m_exrSize && hdr == m_hdrSize && bracket == m_bracketSize) return;
+    m_previewSize = preview; m_exrSize = exr;
+    m_hdrSize = hdr; m_bracketSize = bracket;
+    updateSizeControls();
+}
+
+bool SaveImageDialog::canResize() const
+{
+    return target() == ImageSave::TargetPreview || target() == ImageSave::TargetHdrBracketedImages
+      || (target() == ImageSave::TargetActiveOriginal && !m_activeDeep);
+}
+
+QSize SaveImageDialog::baseSize() const
+{
+    if (target() == ImageSave::TargetPreview) return m_previewSize;
+    if (target() == ImageSave::TargetHdrBracketedImages) return m_bracketSize;
+    if (target() == ImageSave::TargetActiveOriginal) return format() == ImageSave::FormatExr ? m_exrSize : m_hdrSize;
+    return {};
+}
+
+QSize SaveImageDialog::outputSize() const
+{
+    const int mode = ui->sizeCombo->currentData().toInt();
+    if (!canResize() || mode == 0) return {};
+    if (mode < 0) return m_customSize.isEmpty() ? QSize(0, 0) : m_customSize;
+    const QSize base = baseSize();
+    if (base.isEmpty()) return QSize(0, 0);
+    if (base.width() <= mode) return {};
+    return QSize(mode, std::max(1, int(std::round(double(base.height()) * mode / base.width()))));
+}
+
+void SaveImageDialog::updateSizeControls(bool heightEdited)
+{
+    const bool supported = canResize();
+    const int mode = ui->sizeCombo->currentData().toInt();
+    const bool custom = supported && mode < 0;
+    const QSize base = baseSize();
+    ui->sizePanel->setVisible(target() != ImageSave::TargetProjectionConversion);
+    ui->sizeLabel->setVisible(supported);
+    ui->sizeCombo->setVisible(supported);
+    ui->sizeWidthLabel->setVisible(custom); ui->sizeWidth->setVisible(custom);
+    ui->sizeHeightLabel->setVisible(custom); ui->sizeHeight->setVisible(custom);
+    ui->lockAspectCheckBox->setVisible(custom);
+    ui->resamplingLabel->setVisible(supported && mode != 0);
+    ui->resamplingCombo->setVisible(supported && mode != 0);
+    if (custom && !base.isEmpty()) {
+        if (m_customSize.isEmpty()) m_customSize = base;
+        if (ui->lockAspectCheckBox->isChecked()) {
+            const double value = heightEdited
+              ? double(m_customSize.height()) * base.width() / base.height()
+              : double(m_customSize.width()) * base.height() / base.width();
+            const int rounded = int(std::max(1., std::min(double(std::numeric_limits<int>::max()), std::round(value))));
+            if (heightEdited) m_customSize.setWidth(rounded);
+            else m_customSize.setHeight(rounded);
+        }
+        const QSignalBlocker widthBlock(ui->sizeWidth), heightBlock(ui->sizeHeight);
+        ui->sizeWidth->setValue(m_customSize.width()); ui->sizeHeight->setValue(m_customSize.height());
+    }
+    const QSize requested = outputSize();
+    const QSize output = requested == QSize() ? base : requested;
+    QString info = base.isEmpty() ? tr("Dimensions unavailable.")
+      : tr("Base: %1 × %2 px → Output: %3 × %4 px")
+          .arg(base.width()).arg(base.height()).arg(output.width()).arg(output.height());
+    if (target() == ImageSave::TargetLayeredOriginal)
+        info = tr("Original size: each source part keeps its own windows.");
+    else if (target() == ImageSave::TargetActiveOriginal && m_activeDeep)
+        info += tr("\nDeep sources keep their original size. Export a Preview to resize.");
+    else if (target() == ImageSave::TargetActiveOriginal && format() == ImageSave::FormatExr && requested != QSize())
+        info += tr("\nSize refers to the display canvas or applied crop; the output canvas starts at (0, 0).");
+    ui->sizeInfoLabel->setText(info);
+    m_readinessStatus = true;
+    updateSaveAvailability();
+}
 
 void SaveImageDialog::setEnvironmentSource(const EnvironmentProjection::Snapshot& source)
 {
@@ -246,8 +333,12 @@ void SaveImageDialog::updateSaveAvailability()
     const bool environmentMissing = conversion && (!m_environment.complete || !m_environment.source || !m_environment.mapColors
       || !EnvironmentProjection::describe(*m_environment.source).available());
     const bool unsupported = m_derived && target() != ImageSave::TargetPreview && target() != ImageSave::TargetLayeredOriginal;
+    const QSize requested = outputSize();
+    const bool invalidSize = canResize() && (requested != QSize()
+      ? baseSize().isEmpty() || !ImageSave::validOutputSize(requested)
+      : target() == ImageSave::TargetPreview && !ImageSave::validOutputSize(baseSize()));
     ui->buttonBox->button(QDialogButtonBox::Save)->setEnabled(m_sourceAvailable && !waiting && !unsupported
-      && !environmentMissing && !maskedDeep && !maskInvalid);
+      && !environmentMissing && !maskedDeep && !maskInvalid && !invalidSize);
     if (!m_sourceAvailable || waiting) {
         const QString message = !m_sourceAvailable ? tr("Image is no longer available.")
                                   : !m_previewError.isEmpty() ? m_previewError
@@ -259,6 +350,9 @@ void SaveImageDialog::updateSaveAvailability()
         m_readinessStatus = true;
     } else if (environmentMissing) {
         setStatus(tr("Projection conversion requires a completed, complete environment source at this level."), true);
+        m_readinessStatus = true;
+    } else if (invalidSize) {
+        setStatus(tr("Invalid or excessive output dimensions. Choose a smaller size."), true);
         m_readinessStatus = true;
     } else if (m_readinessStatus) {
         setStatus(tr("Ready"), false);
@@ -338,10 +432,25 @@ void SaveImageDialog::setupOptions()
     connect(m_projectionWidth, static_cast<void(QSpinBox::*)(int)>(&QSpinBox::valueChanged),
       this, [this] { updateProjectionControls(false); });
 
-    ui->sizeCombo->addItem(tr("Full"), 0);
+    ui->sizeCombo->addItem(tr("Original"), 0);
     ui->sizeCombo->addItem(tr("2048w"), 2048);
     ui->sizeCombo->addItem(tr("1024w"), 1024);
     ui->sizeCombo->addItem(tr("512w"), 512);
+    ui->sizeCombo->addItem(tr("Custom"), -1);
+    ui->resamplingCombo->addItem(tr("Smooth"), ImageSave::Smooth);
+    ui->resamplingCombo->addItem(tr("Nearest neighbor"), ImageSave::Nearest);
+    ui->resamplingCombo->setToolTip(tr("Smooth interpolates values. Nearest neighbor selects existing values for depth, IDs and other numeric channels."));
+    connect(ui->sizeCombo, static_cast<void(QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+      this, [this] { updateSizeControls(); });
+    connect(ui->sizeWidth, static_cast<void(QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, [this](int value) {
+        m_customSize.setWidth(value);
+        updateSizeControls();
+    });
+    connect(ui->sizeHeight, static_cast<void(QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, [this](int value) {
+        m_customSize.setHeight(value);
+        updateSizeControls(true);
+    });
+    connect(ui->lockAspectCheckBox, &QCheckBox::toggled, this, [this] { updateSizeControls(); });
 
     ui->qualitySpinBox->setRange(1, 100);
     ui->qualitySpinBox->setValue(90);
@@ -401,7 +510,10 @@ void SaveImageDialog::restoreLastOptions()
     updateOptions();
     setComboData(ui->formatCombo, s_lastOptions.format);
 
-    setComboData(ui->sizeCombo, s_lastOptions.maxWidth);
+    m_customSize = s_lastCustomSize;
+    ui->lockAspectCheckBox->setChecked(s_lastAspectLocked);
+    setComboData(ui->sizeCombo, s_lastSizeMode);
+    setComboData(ui->resamplingCombo, s_lastOptions.resampling);
     ui->qualitySpinBox->setValue(s_lastOptions.quality);
     setComboData(ui->jpegBackgroundCombo, s_lastOptions.jpegBackground);
 
@@ -422,6 +534,9 @@ void SaveImageDialog::rememberOptions()
     s_lastOptions = options();
     s_lastOptions.path.clear();
     s_lastOptions.conflict = ImageSave::ConflictAsk;
+    s_lastSizeMode = ui->sizeCombo->currentData().toInt();
+    s_lastCustomSize = m_customSize;
+    s_lastAspectLocked = ui->lockAspectCheckBox->isChecked();
     s_hasLastOptions = true;
 }
 
@@ -457,8 +572,6 @@ void SaveImageDialog::updateOptions()
     const bool conversion = target() == ImageSave::TargetProjectionConversion;
     const bool preview = target() == ImageSave::TargetPreview || (conversion && format() != ImageSave::FormatExr);
     m_projectionPanel->setVisible(conversion);
-    ui->sizeLabel->setVisible(!conversion);
-    ui->sizeCombo->setVisible(!conversion);
     ui->channelScopeLabel->setVisible(!conversion); ui->channelScopeCombo->setVisible(!conversion);
     ui->metadataLabel->setVisible(!conversion); ui->metadataCombo->setVisible(!conversion);
     const bool bracket = target() == ImageSave::TargetHdrBracketedImages;
@@ -492,7 +605,7 @@ void SaveImageDialog::updateOptions()
     ui->multipartCombo->setVisible(layered && !deep);
     ui->hdrInfoLabel->setVisible(hdr);
     ui->hdrDisplayNotice->setVisible(m_hdrDisplayPreview && preview);
-    updateSaveAvailability();
+    updateSizeControls();
 }
 
 

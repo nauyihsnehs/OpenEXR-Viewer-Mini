@@ -31,7 +31,6 @@
  */
 
 #include "OpenEXRImage.h"
-#include "StdIStream.h"
 #include "RadianceInput.h"
 
 #include <OpenEXR/ImfChannelList.h>
@@ -114,10 +113,6 @@ class QFileIStream: public Imf::IStream
 };
 
 
-OpenEXRImage::OpenEXRImage(const QString& filename, QObject* parent)
-  : OpenEXRImage(filename, prepareInput(filename), parent)
-{}
-
 std::shared_ptr<ExrInput> OpenEXRImage::prepareInput(const QString& filename, const Cancellation& cancel)
 {
     std::shared_ptr<QFile> file(new QFile(filename));
@@ -178,7 +173,7 @@ std::shared_ptr<ExrInput> OpenEXRImage::prepareInput(const QString& filename, co
 }
 
 OpenEXRImage::OpenEXRImage(const QString& filename, std::shared_ptr<ExrInput> input, QObject* parent)
-  : QObject(parent), m_filename(filename), m_isStream(false), m_input(std::move(input))
+  : QObject(parent), m_filename(filename), m_input(std::move(input))
 {
     if (!m_input || !m_input->parts()) throw std::runtime_error("No source image.");
     std::unique_ptr<HeaderModel> headerModel(
@@ -186,28 +181,6 @@ OpenEXRImage::OpenEXRImage(const QString& filename, std::shared_ptr<ExrInput> in
     std::unique_ptr<LayerModel> layerModel(new LayerModel(*m_input, nullptr));
 
     headerModel->addFile(*m_input, filename);
-
-    m_headerModel = std::move(headerModel);
-    m_layerModel  = std::move(layerModel);
-}
-
-
-OpenEXRImage::OpenEXRImage(std::istream& stream, QObject* parent)
-  : QObject(parent)
-  , m_isStream(true)
-{
-    std::shared_ptr<Imf::IStream> inputStream(new StdIStream(stream));
-    std::shared_ptr<Imf::MultiPartInputFile> exrIn(
-      new Imf::MultiPartInputFile(*inputStream),
-      [inputStream](Imf::MultiPartInputFile* input) {
-          delete input;
-      });
-    m_input->file = std::move(exrIn);
-    std::unique_ptr<HeaderModel> headerModel(
-      new HeaderModel(*m_input, m_input->parts(), nullptr));
-    std::unique_ptr<LayerModel> layerModel(new LayerModel(*m_input, nullptr));
-
-    headerModel->addFile(*m_input, "Stream");
 
     m_headerModel = std::move(headerModel);
     m_layerModel  = std::move(layerModel);

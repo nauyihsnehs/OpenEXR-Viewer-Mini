@@ -199,12 +199,11 @@ void addPathField(QFormLayout* form, OpenEXRImage* source)
     auto* layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
-    const QString path = source->isStream() ? QObject::tr("Stream") : source->getFilename();
+    const QString path = source->getFilename();
     layout->addWidget(textLabel(path, row), 1);
     auto* copy = new QToolButton(row);
     ViewerIcons::setupButton(copy, ViewerIcons::Copy, QObject::tr("Copy file path"),
-      source->isStream() ? QObject::tr("Streams have no file path to copy") : QObject::tr("Copy file path"));
-    copy->setEnabled(!source->isStream());
+      QObject::tr("Copy file path"));
     QObject::connect(copy, &QToolButton::clicked, row, [path] {
         QApplication::clipboard()->setText(path);
     });
@@ -537,7 +536,7 @@ InspectorWidget::InspectorWidget(QWidget* parent) : QWidget(parent)
     m_file->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_file, &QToolButton::clicked, this, &InspectorWidget::inspectFile);
     connect(m_file, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
-        if (!m_source || m_source->isStream()) return;
+        if (!m_source) return;
         const QString path = m_source->getFilename();
         QMenu menu(this);
         auto* copy = menu.addAction(ViewerIcons::icon(ViewerIcons::Copy), tr("Copy file path"));
@@ -713,10 +712,9 @@ void InspectorWidget::setDocument(OpenEXRImage* source)
     m_unfilteredExpansion.clear();
     m_layerSearch->setEnabled(source != nullptr);
     m_file->setEnabled(source != nullptr);
-    m_file->setText(!source ? tr("Reading file…") : source->isStream() ? tr("Stream")
-      : QFileInfo(source->getFilename()).fileName());
+    m_file->setText(!source ? tr("Reading file…") : QFileInfo(source->getFilename()).fileName());
     m_file->setAccessibleName(tr("Inspect file: %1").arg(m_file->text()));
-    m_file->setToolTip(source ? tooltipText((source->isStream() ? tr("Stream") : source->getFilename())
+    m_file->setToolTip(source ? tooltipText(source->getFilename()
       + "\n" + tr("Click to inspect the file")) : QString());
     m_fileSummary->setText(!source ? QString() : source->parts() == 1
       ? dimensions(source->header(0).displayWindow())

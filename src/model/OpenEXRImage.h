@@ -43,20 +43,15 @@
 #include <model/attribute/LayerModel.h>
 #include <model/framebuffer/FramebufferModel.h>
 
-#include <iosfwd>
 #include <memory>
-
-class QFile;
 
 class OpenEXRImage: public QObject
 {
     Q_OBJECT
 
   public:
-    OpenEXRImage(const QString& filename, QObject* parent);
     OpenEXRImage(const QString& filename, std::shared_ptr<ExrInput> input, QObject* parent);
     static std::shared_ptr<ExrInput> prepareInput(const QString& filename, const Cancellation& cancel = {});
-    OpenEXRImage(std::istream& stream, QObject* parent);
 
     ~OpenEXRImage();
 
@@ -74,11 +69,8 @@ class OpenEXRImage: public QObject
 
     const QString& getFilename() const { return m_filename; }
 
-    bool isStream() const { return m_isStream; }
-
   private:
     QString m_filename;
-    bool    m_isStream;
 
     // Keep the declaration order aligned with the dependency order. Destruction
     // happens in reverse: models, source input, then its backing stream/file.

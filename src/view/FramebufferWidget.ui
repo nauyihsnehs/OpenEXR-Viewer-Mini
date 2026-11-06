@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
- <class>RGBFramebufferWidget</class>
- <widget class="QWidget" name="RGBFramebufferWidget">
+ <class>FramebufferWidget</class>
+ <widget class="QWidget" name="FramebufferWidget">
   <property name="geometry">
    <rect>
     <x>0</x>
@@ -538,12 +538,12 @@
   <customwidget>
    <class>FramebufferSummaryLabel</class>
    <extends>QLabel</extends>
-   <header>view/FramebufferInfo.h</header>
+   <header>view/PreviewInfo.h</header>
   </customwidget>
   <customwidget>
    <class>PixelReadoutLabel</class>
    <extends>QLabel</extends>
-   <header>view/PixelReadoutLabel.h</header>
+   <header>view/PreviewInfo.h</header>
   </customwidget>
   <customwidget>
    <class>GraphicsView</class>

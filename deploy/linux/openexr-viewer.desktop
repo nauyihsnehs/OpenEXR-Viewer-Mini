@@ -1,10 +1,9 @@
 [Desktop Entry]
 Type=Application
-Version=0.6.1
 Name=OpenEXR Viewer
-Comment=Viewer for OpenEXR images
+Comment=Viewer for OpenEXR and Radiance HDR images
 Icon=openexr-viewer
 TryExec=openexr-viewer
-Exec=openexr-viewer %f
+Exec=openexr-viewer %F
 Categories=Graphics;Viewer;
-MimeType=image/x-exr;
+MimeType=image/x-exr;image/vnd.radiance;

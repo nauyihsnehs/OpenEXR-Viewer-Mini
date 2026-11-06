@@ -7,9 +7,11 @@
 #include <QPalette>
 #include <QPainter>
 #include <QtMath>
-
 #include <model/framebuffer/FramebufferModel.h>
 #include <model/framebuffer/PixelDiagnostics.h>
+#include <QWidget>
+#include <QPointer>
+#include <QToolButton>
 
 inline QString
 framebufferDatasetValueText(const FramebufferModel* model, bool minValue)
@@ -181,4 +183,55 @@ class FramebufferSummaryLabel : public QLabel
         return qCeil(metrics.horizontalAdvance(text)) + 2 * s_textPadding;
     }
     QString m_dimensions, m_maximum, m_status;
+};
+
+class CropIndicator : public QWidget
+{
+    Q_OBJECT
+  public:
+    explicit CropIndicator(QWidget* parent = nullptr);
+    void setModel(const FramebufferModel* model);
+
+  protected:
+    void paintEvent(QPaintEvent*) override;
+};
+
+class NonFiniteIndicator : public QToolButton
+{
+    Q_OBJECT
+
+  public:
+    explicit NonFiniteIndicator(QWidget* parent = nullptr);
+    void setModel(FramebufferModel* model);
+
+  protected:
+    void paintEvent(QPaintEvent* event) override;
+
+  private:
+    void refresh();
+    enum State { Unknown, Finite, NonFinite };
+    State m_state = Unknown;
+    QPointer<FramebufferModel> m_model;
+};
+
+// Keeps the last sample available for inspection without imposing a minimum width.
+class PixelReadoutLabel : public QLabel
+{
+    Q_OBJECT
+
+  public:
+    explicit PixelReadoutLabel(QWidget* parent = nullptr);
+    void setModel(const FramebufferModel* model);
+    void queryPixel(int x, int y);
+    void clearSample();
+
+  protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void changeEvent(QEvent* event) override;
+
+  private:
+    QPointer<const FramebufferModel> m_model;
+    FramebufferModel::PixelReadout m_sample;
 };

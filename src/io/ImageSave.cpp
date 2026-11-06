@@ -45,6 +45,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <new>
 #include <stdexcept>
 #include <vector>
 #include <utility>
@@ -75,6 +76,94 @@ namespace
         std::vector<ChannelData> channels;
         std::shared_ptr<const DeepSamples> deep;
     };
+
+    Qt::TransformationMode transformation(const ImageSave::Options& options)
+    {
+        return options.resampling == ImageSave::Nearest ? Qt::FastTransformation : Qt::SmoothTransformation;
+    }
+
+    template<class Sample>
+    float resample(double x, double y, int width, int height,
+                   ImageSave::Resampling filter, const Sample& sample)
+    {
+        x = std::max(0., std::min(double(width - 1), x));
+        y = std::max(0., std::min(double(height - 1), y));
+        if (filter == ImageSave::Nearest)
+            return sample(int(std::floor(x + .5)), int(std::floor(y + .5)));
+        const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+        const int x1 = std::min(x0 + 1, width - 1), y1 = std::min(y0 + 1, height - 1);
+        const double dx = x - x0, dy = y - y0;
+        if (dx == 0. && dy == 0.) return sample(x0, y0);
+        double value = 0.;
+        const auto tap = [&](int sx, int sy, double weight) {
+            if (weight > 0.) value += weight * sample(sx, sy);
+        };
+        tap(x0, y0, (1. - dx) * (1. - dy));
+        tap(x1, y0, dx * (1. - dy));
+        tap(x0, y1, (1. - dx) * dy);
+        tap(x1, y1, dx * dy);
+        const double limit = std::numeric_limits<float>::max();
+        return float(std::isfinite(value) ? std::max(-limit, std::min(limit, value)) : value);
+    }
+
+    QSize windowSize(const Imath::Box2i& window)
+    {
+        const int64_t width = int64_t(window.max.x) - window.min.x + 1;
+        const int64_t height = int64_t(window.max.y) - window.min.y + 1;
+        if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max()
+            || height > std::numeric_limits<int>::max())
+            throw std::runtime_error("Invalid or excessive source window dimensions.");
+        return QSize(int(width), int(height));
+    }
+
+    int64_t scaledBoundary(int64_t position, int origin, int inputSize, int outputSize, bool upper)
+    {
+        const int64_t value = (position - origin) * outputSize;
+        const int64_t quotient = value / inputSize, remainder = value % inputSize;
+        return quotient + (upper ? int(remainder > 0) : -int(remainder < 0));
+    }
+
+    void resizePart(PartData& part, const ImageSave::Options& options)
+    {
+        const QSize canvas = windowSize(part.displayWindow);
+        const auto data = part.dataWindow;
+        const auto display = part.displayWindow;
+        const QSize size = options.outputSize;
+        const int64_t left = scaledBoundary(data.min.x, display.min.x, canvas.width(), size.width(), false);
+        const int64_t top = scaledBoundary(data.min.y, display.min.y, canvas.height(), size.height(), false);
+        const int64_t right = scaledBoundary(int64_t(data.max.x) + 1, display.min.x, canvas.width(), size.width(), true);
+        const int64_t bottom = scaledBoundary(int64_t(data.max.y) + 1, display.min.y, canvas.height(), size.height(), true);
+        const int64_t width = right - left, height = bottom - top;
+        const int minimum = std::numeric_limits<int>::min(), maximum = std::numeric_limits<int>::max();
+        if (left < minimum || top < minimum || right - 1 > maximum || bottom - 1 > maximum
+            || width <= 0 || height <= 0 || width > maximum || height > maximum
+            || !ImageSave::validOutputSize(QSize(int(width), int(height))))
+            throw std::runtime_error("The resized EXR data window is too large.");
+        const size_t count = size_t(width) * size_t(height);
+        if (part.channels.size() > std::numeric_limits<size_t>::max() / sizeof(float) / count)
+            throw std::runtime_error("The resized EXR channel allocation is too large.");
+        const double sx = double(canvas.width()) / size.width();
+        const double sy = double(canvas.height()) / size.height();
+        for (auto& channel : part.channels) {
+            std::vector<float> pixels(count);
+            const auto sample = [&](int x, int y) { return channel.pixels[size_t(y) * channel.width + x]; };
+            for (int y = 0; y < int(height); ++y) {
+                const double sourceY = (top + y + .5) * sy - .5 + double(display.min.y) - data.min.y;
+                for (int x = 0; x < int(width); ++x) {
+                    const double sourceX = (left + x + .5) * sx - .5 + double(display.min.x) - data.min.x;
+                    pixels[size_t(y) * size_t(width) + x] = resample(
+                      sourceX, sourceY, channel.width, channel.height, options.resampling, sample);
+                }
+            }
+            channel.pixels = std::move(pixels);
+            channel.width = int(width); channel.height = int(height);
+            channel.xSampling = channel.ySampling = 1;
+        }
+        part.width = int(width); part.height = int(height);
+        part.dataWindow = Imath::Box2i(Imath::V2i(int(left), int(top)), Imath::V2i(int(right - 1), int(bottom - 1)));
+        part.displayWindow = Imath::Box2i(Imath::V2i(0, 0), Imath::V2i(size.width() - 1, size.height() - 1));
+        part.envmap = -1;
+    }
 
     ImageSave::Result result(
       ImageSave::Status  status,
@@ -308,7 +397,7 @@ namespace
 
     PartData
     activePart(const FramebufferModel* model, ImageSave::ChannelScope scope, const QRect& crop,
-               const Masking::Snapshot* mask)
+               const Masking::Snapshot* mask, bool fullSampling)
     {
         PartData part;
         part.name        = "active";
@@ -378,7 +467,7 @@ namespace
             const auto leaf = leafName(channel.name);
             hasAlpha = hasAlpha || leaf == "A";
             const bool multiply = opacity && (leaf == "R" || leaf == "G" || leaf == "B" || leaf == "Y" || leaf == "A");
-            if (multiply) channel.xSampling = channel.ySampling = 1;
+            if (multiply || fullSampling) channel.xSampling = channel.ySampling = 1;
             if (!crop.isEmpty() && (part.dataWindow.min.x % channel.xSampling != 0
                 || part.dataWindow.min.y % channel.ySampling != 0
                 || part.width % channel.xSampling != 0 || part.height % channel.ySampling != 0)) {
@@ -834,7 +923,9 @@ namespace
         const QRect outputWindow = crop.isEmpty() ? sourceWindow : crop;
         const QRect available = crop.isEmpty() ? sourceWindow
           : sourceWindow.intersected(model->getDisplayWindow());
-        const int width = outputWindow.width(), height = outputWindow.height();
+        const bool resized = options.outputSize != QSize();
+        const QSize size = resized ? options.outputSize : outputWindow.size();
+        const int width = size.width(), height = size.height();
 
         if (channelCount == 0 || pixels.empty()) {
             return result(
@@ -849,10 +940,20 @@ namespace
               ImageSave::StatusFailed,
               QObject::tr("The raw framebuffer data is incomplete."));
         }
-        if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4)
+        if (outputWindow.isEmpty() || width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4)
             return result(ImageSave::StatusFailed, QObject::tr("The selected HDR output window is too large or empty."));
 
         const auto rgb = model->displayRgbComponents();
+        const auto sample = [&](int x, int y, int component) {
+            const QPoint pixel(int(int64_t(outputWindow.x()) + x), int(int64_t(outputWindow.y()) + y));
+            if (!available.contains(pixel)) return 0.f;
+            const size_t localX = size_t(int64_t(pixel.x()) - sourceWindow.x());
+            const size_t localY = size_t(int64_t(pixel.y()) - sourceWindow.y());
+            const size_t offset = model->rawPixelStride() * (localY * sourceWidth + localX);
+            return rgbSample(pixels, offset, component);
+        };
+        const double sx = double(outputWindow.width()) / width;
+        const double sy = double(outputWindow.height()) / height;
 
         QSaveFile file(options.path);
         file.setDirectWriteFallback(false);
@@ -870,17 +971,15 @@ namespace
         line.resize(4 * width);
 
         for (int y = 0; y < height; y++) {
-            line.fill('\0'); // RGBE has no alpha; missing source pixels are black.
             for (int x = 0; x < width; x++) {
-                const QPoint pixel(int(int64_t(outputWindow.x()) + x), int(int64_t(outputWindow.y()) + y));
-                if (!available.contains(pixel)) continue;
-                const size_t localX = size_t(int64_t(pixel.x()) - sourceWindow.x());
-                const size_t localY = size_t(int64_t(pixel.y()) - sourceWindow.y());
-                const size_t offset = model->rawPixelStride() * (localY * sourceWidth + localX);
-                const float r = saneHdrValue(rgbSample(pixels, offset, rgb[0]));
-                const float g = saneHdrValue(rgbSample(pixels, offset, rgb[1]));
-                const float b = saneHdrValue(rgbSample(pixels, offset, rgb[2]));
-                rgbe(r, g, b, line.data() + 4 * x);
+                float color[3];
+                for (int c = 0; c < 3; ++c) {
+                    const float value = resized ? resample((x + .5) * sx - .5, (y + .5) * sy - .5,
+                      outputWindow.width(), outputWindow.height(), options.resampling,
+                      [&](int px, int py) { return sample(px, py, rgb[c]); }) : sample(x, y, rgb[c]);
+                    color[c] = saneHdrValue(value);
+                }
+                rgbe(color[0], color[1], color[2], line.data() + 4 * x);
             }
 
             if (file.write(line) != line.size()) {
@@ -907,8 +1006,14 @@ namespace
               "The current preview is still rendering.");
         const QColor background = options.format != ImageSave::FormatJpeg ? Qt::transparent
           : options.jpegBackground == ImageSave::BackgroundWhite ? Qt::white : Qt::black;
-        QImage image = snapshot ? PreviewImage::render(*snapshot, options.maxWidth, background)
-                                : PreviewImage::render(*model, options.maxWidth, background);
+        PreviewImage::Snapshot captured;
+        if (!snapshot) {
+            captured = PreviewImage::capture(*model);
+            snapshot = &captured;
+        }
+        const QSize size = options.outputSize == QSize() ? snapshot->geometry.outputSize() : options.outputSize;
+        QImage image = PreviewImage::render(*snapshot, size,
+          options.outputSize == QSize() ? Qt::SmoothTransformation : transformation(options), background);
         if (image.isNull()) {
             return result(
               ImageSave::StatusFailed,
@@ -991,11 +1096,9 @@ namespace
                     }
                 }
 
-                if (options.maxWidth > 0 && image.width() > options.maxWidth) {
-                    image = image.scaledToWidth(
-                      options.maxWidth,
-                      Qt::SmoothTransformation);
-                }
+                if (options.outputSize != QSize() && options.outputSize != image.size())
+                    image = image.scaled(options.outputSize, Qt::IgnoreAspectRatio, transformation(options));
+                if (image.isNull()) return failed(paths[i], QObject::tr("Unable to allocate the resized output image."));
 
                 const auto saved = writeImage(image, options, paths[i]);
                 if (saved.status != ImageSave::StatusSaved) return failed(paths[i], saved.message);
@@ -1039,9 +1142,10 @@ namespace
         if (options.format == ImageSave::FormatHdr)
             return writeHdr(model, options, crop);
 
-        return writeSinglePartExr(
-          activePart(model, options.channelScope, crop, mask),
-          options);
+        const bool resized = options.outputSize != QSize();
+        auto part = activePart(model, options.channelScope, crop, mask, resized);
+        if (resized) resizePart(part, options);
+        return writeSinglePartExr(part, options);
     }
 
     std::vector<PartData>
@@ -1212,6 +1316,32 @@ namespace
 
 namespace ImageSave
 {
+    bool validOutputSize(const QSize& size)
+    {
+        return size.width() > 0 && size.height() > 0
+          && int64_t(size.width()) * size.height() <= std::numeric_limits<int>::max() / 4;
+    }
+
+    QSize baseSize(const Source& source, Target target, Format format)
+    {
+        const auto* model = source.activeModel;
+        if (!model) return {};
+        if (target == TargetPreview) {
+            const auto geometry = source.preview ? source.preview->geometry : PreviewImage::Geometry(*model);
+            const auto scene = geometry.sceneWindow();
+            const double width = std::round(scene.width()), height = std::round(scene.height());
+            if (scene.isEmpty() || !std::isfinite(width) || !std::isfinite(height)
+                || width > std::numeric_limits<int>::max() || height > std::numeric_limits<int>::max()) return {};
+            return QSize(int(std::max(1., width)), int(std::max(1., height)));
+        }
+        if (target == TargetActiveOriginal) {
+            if (!source.activeCrop.isEmpty()) return source.activeCrop.size();
+            return format == FormatExr ? model->getDisplayWindow().size() : model->getDataWindow().size();
+        }
+        if (target == TargetHdrBracketedImages) return QSize(model->width(), model->height());
+        return {};
+    }
+
     QString extension(Format format)
     {
         switch (format) {
@@ -1249,6 +1379,16 @@ namespace ImageSave
 
     Result save(const Source& source, const Options& options) try
     {
+        if (options.outputSize != QSize()) {
+            if (!validOutputSize(options.outputSize))
+                return result(StatusFailed, QObject::tr("Invalid or excessive output dimensions. Choose a smaller size."));
+            const bool supported = options.target == TargetPreview || options.target == TargetHdrBracketedImages
+              || (options.target == TargetActiveOriginal && source.activeModel && !source.activeModel->hasDeepSamples());
+            if (!supported)
+                return result(StatusFailed, QObject::tr("Resizing is unavailable for this export target. Use Original size."));
+        }
+        if (options.resampling != Smooth && options.resampling != Nearest)
+            return result(StatusFailed, QObject::tr("Unknown resampling method."));
         const bool maskedTarget = options.target == TargetPreview
           || (options.target == TargetActiveOriginal && options.format == FormatExr);
         const auto mask = source.mask ? source.mask
@@ -1294,6 +1434,8 @@ namespace ImageSave
         }
 
         return saveResolved(source, resolved);
+    } catch (const std::bad_alloc&) {
+        return result(StatusFailed, QObject::tr("Unable to allocate the export image. Choose a smaller output size."));
     } catch (const std::exception& error) {
         return result(StatusFailed, QString::fromUtf8(error.what()));
     }

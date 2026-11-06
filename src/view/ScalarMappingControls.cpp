@@ -1,11 +1,10 @@
 #include "ScalarMappingControls.h"
 
-#include "ComboBoxBehavior.h"
+#include "WorkspaceWidgets.h"
 #include "RangeSliderWidget.h"
 #include "ScaleWidget.h"
 #include "ScientificDoubleSpinBox.h"
 #include "ViewerIcons.h"
-#include "WorkspaceWidgets.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>

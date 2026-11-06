@@ -2,13 +2,10 @@
 #include "GraphicsView.h"
 #include "MaskingControls.h"
 #include "LoadProgressWidget.h"
-#include "CropIndicator.h"
-#include "NonFiniteIndicator.h"
+#include "PreviewInfo.h"
 #include "DepthRangeWidget.h"
 #include "ProjectionControls.h"
 #include "ResolutionLevelWidget.h"
-#include "PixelReadoutLabel.h"
-#include "FramebufferInfo.h"
 
 #include <QLabel>
 #include <QFontMetrics>

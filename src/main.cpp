@@ -38,7 +38,6 @@
 #include <OpenEXR/ImfThreading.h>
 #include <algorithm>
 
-#include <cstdlib>
 #include <iostream>
 
 #if defined(WIN32)
@@ -70,9 +69,7 @@ int main(int argc, char* argv[])
     if (arguments.size() > 1) {
         if (arguments[1] == "--") {
             std::cerr << "Reading from stdin not yet supported." << std::endl;
-            exit(1);
-            // Read from stdin
-            w.open(std::cin);
+            return 1;
         } else {
             for (int i = 1; i < arguments.size(); i++) {
                 w.open(arguments[i]);

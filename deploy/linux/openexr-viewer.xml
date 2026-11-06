@@ -4,4 +4,8 @@
     <comment>OpenEXR image</comment>
     <glob pattern="*.exr"/>
   </mime-type>
+  <mime-type type="image/vnd.radiance">
+    <comment>Radiance HDR image</comment>
+    <glob pattern="*.hdr"/>
+  </mime-type>
 </mime-info>

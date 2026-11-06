@@ -1,9 +1,8 @@
 #include "MaskingControls.h"
-#include "ComboBoxBehavior.h"
+#include "WorkspaceWidgets.h"
 #include "GraphicsView.h"
 #include "ImageFileWidget.h"
 #include "ScientificDoubleSpinBox.h"
-#include "WorkspaceWidgets.h"
 #include <QAction>
 #include <QComboBox>
 #include <QFileDialog>

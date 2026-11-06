@@ -50,19 +50,14 @@ class QEvent;
 class QAbstractItemModel;
 class FramebufferModel;
 class GraphicsView;
+class FramebufferWidget;
 class InspectorWidget;
 
 class ImageFileWidget: public QWidget
 {
     Q_OBJECT
   public:
-    // Desktop opens opt into background header I/O; preserve synchronous source
-    // construction for existing internal callers (pixel decoding is always async).
-    explicit ImageFileWidget(
-      const QString& filename, QWidget* parent = nullptr, bool asynchronous = false);
-
-    explicit ImageFileWidget(std::istream& stream, QWidget* parent = nullptr);
-
+    explicit ImageFileWidget(const QString& filename, QWidget* parent = nullptr);
     virtual ~ImageFileWidget();
 
     QString getOpenedFolder() const { return m_openedFolder; }
@@ -74,11 +69,9 @@ class ImageFileWidget: public QWidget
     QByteArray getInspectorSplitterState() const;
     void setInspectorSplitterState(const QByteArray& state);
 
-    bool isStream() const { return m_isStream; }
-
     const FramebufferModel* activeFramebufferModel() const;
     GraphicsView* activeGraphicsView() const;
-    QWidget* activePreviewWidget() const;
+    FramebufferWidget* activePreviewWidget() const;
     OpenEXRImage*           sourceImage() const { return m_img; }
     bool                    isDocumentReady() const;
     bool                    hasDocumentLoadFailed() const;
@@ -143,9 +136,6 @@ class ImageFileWidget: public QWidget
 
     FramebufferModel* openLayer(const LayerItem* item);
 
-    void open(const QString& filename);
-    void open(std::istream& stream);
-
     void afterOpen(bool defaultLayer = true);
 
   private slots:
@@ -181,7 +171,7 @@ class ImageFileWidget: public QWidget
     QMdiSubWindow* installPreview(PreparedPreview& preview, bool followSelection = true);
     SavedDocument captureDocumentState() const;
     void          restorePreview(
-               QWidget* widget, const SavedPreview& state) const;
+               FramebufferWidget* widget, const SavedPreview& state) const;
     void trackInitialPreview(FramebufferModel* model);
     void prepareDocument(ResolutionLevel level, bool reopen, std::shared_ptr<ExrInput> input = {});
     void startInputOpen(bool reopen, ResolutionLevel level);
@@ -215,7 +205,6 @@ class ImageFileWidget: public QWidget
     QString       m_openedFilename;
 
     RGBFramebufferModel::PreviewMode m_rgbPreviewMode;
-    bool                             m_isStream;
     QStringList                      m_previewOrder;
     DocumentState                    m_documentState = DocumentPending;
     std::unique_ptr<PreparedPreview> m_initialPrepared;

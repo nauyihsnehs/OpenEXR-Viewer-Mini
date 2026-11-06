@@ -176,6 +176,7 @@ class GraphicsView: public QGraphicsView
     QGraphicsRectItem*               _displayClip;
     QPoint                           _startDrag;
     bool                             _dragging  = false;
+    bool                             _systemMoveAttempted = false;
     bool                             _imageWindow = false;
     bool                             _rightClick = false;
     QPoint                           _rightPress;

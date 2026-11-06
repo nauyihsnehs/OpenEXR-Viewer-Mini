@@ -1,490 +1,333 @@
 # User Guide
 
-[Overview](../README.md) · [Release assessment and sample checks](release-readiness.md)
+[Overview](../README.md) · [Development](development.md) · [中文评估](release-readiness.md)
 
-This guide describes implemented behavior. Visual, hardware and runtime acceptance
-are still pending; source review alone does not establish a successful release.
+This manual describes source implementation. Runtime, visual and hardware
+acceptance remain pending.
 
-## Open and navigate
+## Open and inspect
 
-Open one or more `.exr`/`.hdr` files with **File > Open**, drag and drop, or
-`openexr-viewer.exe image.exr lighting.hdr`. File content determines the reader;
-menu/drop filters accept both extensions, including uppercase. Standard input
-(`--`) is unsupported. The last folder is remembered; there is no recent-files menu.
+1. Choose **File > Open**, drop files, or run `openexr-viewer image.exr lighting.hdr`.
+   `.exr` and `.hdr` extensions are case-insensitive; file content selects the reader.
+2. Open **View > Show > Inspector**. Select a file, Part, layer or channel for details.
+   Double-click a layer/channel or press Enter to open its preview. Double-click
+   a group to expand/collapse it. A single preview hides its tab bar.
+3. Search layers/channels by name and attributes by name/value. Select an attribute
+   to read its complete value; use the copy button, context menu or Ctrl+C to copy.
+   Copy the source path beside **Path** or from the filename's context menu.
 
-Each file gets a tab while its header and pixels load in the background. Progress
-appears after one second of continuous work; errors appear immediately in a tab
-with copyable details. Percentages refer to the current stage. Closing a tab
-cancels its work. Failed refreshes retain the last committed source and image.
+A Part is an independent image with its own windows, channels and metadata.
+Single-part files omit the extra Part level. Eye icons identify the active preview
+independently of the inspected selection. Header dimensions always describe the
+source. Embedded `preview` attributes show dimensions; the viewer does not open
+those bytes as a separate image. Explorer can use embedded previews.
 
-Open **View > Show > Inspector** to browse parts, layers, channels and metadata.
-Single-click an object (or use the arrow keys) to inspect its details without
-changing the image. Double-click a layer/channel or press Enter to open or activate
-its preview tab; double-click a part/group to expand or collapse it. A single
-preview hides its tab bar. **View > Theme** selects Light or Dark. Window geometry,
-Inspector visibility and splitters, theme and last folder are saved. Per-preview
-display settings and export choices are preserved within the applicable
-document/session, not as a saved project.
+Each file loads in a background tab. Progress appears after one second; errors
+appear immediately with copyable details. Closing cancels pending work. **F5**
+refreshes; failure retains the last committed source and previews. Successful
+refresh preserves preview order, selection and applicable display settings.
 
-Each launch starts in a normal window at the saved normal size and position,
-even if the previous session closed maximized or minimized. Opening another image
-in the same session keeps the current window state. On Windows, double-clicking
-the title bar or clicking the maximize/restore button switches between normal and
-maximized windows; the restored window can be resized from its edges and corners.
+Theme, normal window geometry, Inspector/splitter settings and last folder are
+saved. Each launch opens a normal window. Preview/export settings are session
+state; there are no saved projects, recent-files menu, sequence playback or stdin.
+**File > Help** opens the in-app reference and documentation links.
 
-The Inspector selection identifies the object being inspected. An eye icon at
-the right marks the current preview independently; a paired-eye icon marks both
-sources of an anaglyph. Monochrome object icons distinguish files, Parts, layers,
-groups and channels; hover for the object type, preview status and available action.
-Switching preview tabs follows that preview, while background pixel loading does
-not replace your inspection selection. Click the filename to inspect the file;
-use the copy icon beside **Path** in the file details, or right-click the filename,
-to copy the full path. Path copying is disabled for streams.
-
-A Part is an independent image inside an EXR, with its own dimensions, channels,
-compression and attributes. For example, left and right eyes can occupy separate
-Parts, with layers and channels inside each. Single-part files omit the redundant
-Part level, count and ID. Multipart files retain Part names, or **Part N** when
-unnamed; Part tooltips explain the term.
-
-The navigation starts fully expanded, including all Parts, groups, layers and
-channels. Fold branches as needed. Search by full layer/channel name; matching
-ancestors remain visible. Clearing the search and refreshing the file restore
-your previous expansion state. Details
-include source dimensions/windows, pixel format, channel sampling and view when
-applicable. **Image info** / **Part N info** and **Attributes** / **All attributes** /
-**Part N attributes** expand on demand. Attributes belong to the source image or
-Part and are shared by its layers and channels.
-Search attributes by name or value; selecting one reveals its type and complete
-value, including multiline text and matrices. Use the copy icon beside the
-selected attribute's title to copy the full value. Right-click to copy the name
-or full value, or press Ctrl+C in the attribute list. The raw `channels` attribute is
-read-only; open channel previews from the navigation instead. Source header
-dimensions remain unchanged by preview resolution levels or projections.
+## Controls
 
 | Input | Action |
-| --- | --- |
+|---|---|
 | Ctrl+O / Ctrl+S / Ctrl+W | Open / export / close file |
-| F5 / Esc | Refresh / quit |
-| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous file tab |
-| Ctrl+C / Ctrl+Shift+C | Copy at up to 1024 pixels wide / full-size copy |
-| C | Edit the shared crop with the mouse |
-| M | Show or close the Mask controls |
-| Enter / Esc during Crop | Apply / cancel the crop |
+| F5 / Esc | Refresh / quit, except during crop or masking |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous file |
+| Ctrl+C / Ctrl+Shift+C | Copy preview up to 1024 pixels wide / full size |
 | Wheel; + / - | Zoom |
 | 0 / 1; zoom percentage button | Fit / 100%; toggle Fit and 100% |
-| Left or middle drag | Pan in the complete workspace; see projection exceptions below |
-| Ctrl+wheel | Exposure, first tone parameter or Scalar Mapping upper bound, including single channels |
-| Right-click image | Reset current color mode; tone mapping also returns to Reinhard |
-| Double-click image | Enter or leave minimal view |
+| Left or middle drag | Pan; move the window in minimal view |
+| Ctrl+wheel | Adjust exposure, first tone parameter or scalar upper bound |
+| Right-click image | Reset current display mode; tone mapping returns to Reinhard; minimal view also returns to 100% |
+| Double-click image | Enter / leave minimal view |
+| C; Enter / Esc while cropping | Edit crop; apply / cancel |
+| M | Open / close Mask controls |
+| Esc while masking | Cancel a color pick, otherwise close the controls |
 
-### Minimal view
+Projection gestures override pan/zoom as described below. Numeric fields accept
+scientific notation where appropriate; Enter or leaving the field commits edits.
+**View > Theme** selects Light/Dark; **View > Show** controls Inspector and advanced views.
 
-Minimal view shows the image and a compact footer. Drag moves the window; wheel
-scales image and window together, capped to the available screen. Returning to the
-workspace restores its window geometry and normal/maximized state, as well as its
-view position. Reset also returns minimal view to 100%,
-capped to fit. The footer prioritizes pixel values at narrow widths; hover to see
-full text. Projection, depth, resolution and anomaly controls remain linked to the
-active preview. Small resolution levels reserve footer space without stretching pixels.
+Minimal view keeps the image and compact footer. Wheel zoom scales the image and
+window within the available screen. Returning restores the workspace and view.
+Linux/macOS retain native window decorations and global menus; window placement can differ,
+especially on Wayland. Older Qt builds may require dragging the native title bar.
 
-## Source data and display
+## Display and source values
 
-EXR Scanline, single-level Tiled and stored Mipmap/Ripmap data are supported,
-including Multipart. Combined RGB/RGBA/YA/YC/YCA use color controls; individual
-R/G/B/A/Y/RY/BY and custom channels use the shared Scalar Mapping controls. Pure Y normally
-opens as scalar grayscale, with range 0–1 and no exposure or sRGB transform.
+| Mode | Operation |
+|---|---|
+| Exposure | Apply EV to display-linear RGB, then SDR encoding |
+| Tone Mapping | Reinhard, ACES, Filmic/Hable, Log or Clamp |
+| Scalar Mapping | Map RGB luminance or an original single channel through a range and colormap |
+| HDR | Windows floating-point display; see below |
 
-Pixel readouts use file coordinates, including negative/nonzero data-window
-origins. Source statistics count actual channel samples before display conversion,
-including stored alpha, and exclude synthesized components. Subsampled readouts
-identify the actual source sample coordinates with `@ (x, y)`.
+Scalar Mapping offers Grayscale, BBGR, Turbo, Magma, Inferno, Plasma and Viridis.
+RGB defaults to Turbo; individual channels, including pure Y, default to Grayscale
+with range 0–1 and Auto off. Individual channels disable Exposure, Tone Mapping
+and HDR. The color-scale button toggles the legend.
 
-### Color modes and ranges
+**Auto** follows the finite range; disabling it restores the manual range.
+Editing a bound disables Auto. With no finite samples, Auto cannot be enabled;
+an already active Auto retains its range. Constant ranges map to the lower end.
+Clamp uses finite display-linear RGB, excluding alpha/NaN/Inf; its default upper
+bound is `min(1, positive RGB maximum)`. Source Max may differ after color conversion
+or Deep composition. With no positive RGB, Clamp controls are disabled.
 
-- **Exposure** applies EV to linear display colors and encodes an SDR preview.
-- **Tone mapping** offers Reinhard, ACES, Filmic/Hable, Log and Clamp. ACES here names
-  the available tone curve, not a complete color-management pipeline.
-- **Scalar Mapping** maps RGB luminance or original single-channel values through
-  a range and colormap. Source identifies the mapped quantity. Single-channel
-  framebuffers select this mode automatically and disable Exposure, Tone Mapping
-  and HDR; returning to a color framebuffer restores the selected RGB mode.
-- **HDR** is the Windows display mode described below.
-- Scalar Mapping maps: Grayscale, BBGR, Turbo, Magma, Inferno, Plasma,
-  Viridis. Manual ranges accept scientific notation and finite FLOAT extremes;
-  Auto follows the full finite range; turning it off restores the previous manual
-  range. Editing a bound or dragging the range slider turns Auto off. Without
-  finite values, Auto cannot be enabled; an active Auto keeps its last range and
-  can still be turned off. Constant ranges map finite values to the lower end.
-  Each preview keeps its own range, colormap, Auto state and color-scale visibility.
-  RGB defaults to Turbo; single channels default to Grayscale. Both start at 0–1
-  with Auto off. Right-click reset restores those defaults and shows the scale.
+Readouts retain file coordinates, including negative origins. Subsampled channels
+show actual sample coordinates. Statistics count stored samples, including real
+alpha, before display conversion; synthesized components do not contribute.
 
-Clamp Min/Max accept scientific notation and stay between zero and the maximum
-finite display-linear RGB component, excluding alpha, NaN and Inf. Its default
-white point is the smaller of 1 and that maximum. Deep uses the current composite;
-stereo uses a common bound for both eyes. With no positive finite RGB values the
-range is zero and its controls are disabled. Source Max in the footer uses stored
-channel samples, so color conversion and Deep composition can give a different
-maximum from Clamp.
+Combined color previews are opaque over black unless masked. Premultiplied RGB
+is not multiplied/divided by stored alpha again, preserving zero-alpha emission.
+Missing pixels remain transparent. The A channel and source export retain alpha.
 
-Preview number fields keep their compact width when editing and have up/down
-arrows for fine adjustments. Toolbar scientific fields
-show six significant digits at rest and full precision while editing. Number
-fields do not show hover tooltips. Merely focusing or leaving a field preserves
-its stored value. Long values scroll inside the editor. Footer readouts use fixed
-columns: RGB values are red, green and blue, and finite values above 1 are bold.
-Hover for full precision and source-channel details; narrow windows clip the
-readout without wrapping it.
+Chromaticities convert source RGB to linear Rec.709 without white-point adaptation.
+YC/YCA supports direct 1×1 chroma and OpenEXR 2×2 reconstruction; other layouts
+remain individually inspectable. ACES is a tone curve, not an ACES/OCIO pipeline.
 
-Without masking, combined color data is shown opaque over black. Premultiplied RGB is not multiplied
-or divided by alpha again, preserving zero-alpha emission. Missing pixels remain
-transparent. Original alpha remains inspectable in the A channel and raw export.
+The native canvas is the Display Window: outside data is cropped, missing pixels
+show a checkerboard. The crop indicator explains hidden data. Pixel aspect scales
+width; full output is `round(display width × pixel aspect)` by display height.
+Checkerboards, crop handles and control icons are never output pixels.
 
-Missing/standard chromaticities use linear Rec.709. Other chromaticities convert
-source RGB to linear Rec.709 for display, without white-point adaptation. XYZ
-basis coordinates with zero primary y are valid EXR metadata; source channels
-keep their original names and values. YC/YCA first reconstruct source RGB, then
-convert chromaticities. Standard 2×2 chroma uses OpenEXR reconstruction and
-saturation correction; 1×1 chroma converts directly. Other sampling layouts can
-be inspected channel by channel but cannot form a combined YC preview.
+### NaN/Inf
 
-### Canvas, aspect and transparency
+Click the footer indicator, or focus it and press Space, to toggle markers.
+Hollow gray means unavailable statistics, solid gray means no anomalies, and red
+means anomalies exist. Marker settings are per preview and start off.
 
-Native previews use the Display Window as their canvas. Data outside it is
-cropped from previews; missing areas show a checkerboard and have no readout.
-The crop icon indicates data outside the canvas, with directions in its tooltip;
-padding alone does not show it. This icon is not part of output pixels.
+NaN is magenta, +Inf cyan and −Inf yellow, in that priority order. Isolated values
+use circles; connected areas use outlines. Outlines can enclose normal values;
+check the readout. Markers remain visible when zoomed out and appear in copies
+and Preview exports. Raw EXR and projection-conversion EXR omit them. Finite
+negatives and values above one are not anomalies.
 
-Pixel aspect scales horizontally. At full output size, height equals display-window
-height and width is `round(display width × pixel aspect)`, at least one pixel.
-Copy/PNG retain transparent padding. JPEG offers Black (0, default) or White (1)
-background, remembered for the application session. The checkerboard is never
-exported. Active Source EXR/HDR follows the applied crop; Layered Source EXR retains
-the full source windows.
+## Crop
 
-### Crop
+Choose **View > Crop** or press **C** in native view. Drag the frame to move it;
+drag its edges/corners to resize. Coordinates snap to image pixels, with a 1×1
+minimum inside the current Display Window. Enter applies; Esc cancels and restores
+the previous view. While editing, the full canvas stays centered, pan/window drag
+is blocked, and copy/export, reset and double-click switching are suspended.
 
-**View > Crop** or the toolbar crop button (C) shows the crop frame on the
-complete native canvas. Drag inside the rectangle with the left mouse button
-to move it; drag a border or one of the eight handles to resize it. Resizing
-fixes the opposite edge or corner. Changes immediately update the rectangle
-and shaded outside area.
-The image stays centered while editing, including in minimal view. Dragging
-outside the frame, middle-button dragging and keyboard scrolling cannot pan it
-or move the minimal window. The wheel and zoom commands scale around the complete
-canvas center. Normal preview navigation returns when editing ends.
-The first rectangle covers the full canvas;
-an existing crop is restricted to the current canvas for editing. If it has no
-intersection, editing starts with the full current canvas.
+All Parts/layers/channels in a file share the rectangle in absolute coordinates.
+Different Part windows can leave transparent gaps. **View > Reset Crop** restores
+the complete canvas. Projection temporarily ignores the crop. Refresh preserves it;
+a successful stored-level change clears it, while failure retains it. Changing file,
+preview or view mode cancels unfinished edits. Export effects are listed below.
 
-Coordinates are absolute image pixels, including negative/nonzero origins.
-Mouse edits snap to integer pixels and keep the rectangle inside the current
-Display Window, with a minimum size of 1×1. Dragging past the opposite edge stops
-at that minimum; dragging outside the canvas stops at its boundary.
-Shrink a full-canvas rectangle before moving it. Only the displayed frame is
-adjusted; dragging outside it does not create another selection.
-Enter commits; Esc restores the previous crop and view.
-Esc does not quit while editing. Copy/export, right-click color reset and
-double-click mode switching pause during editing. The editor border, handles and
-shading are never output pixels.
+## Mask
 
-All layers, channels and Parts in the same file share the same pixel rectangle;
-each keeps its own pixel aspect. Missing data or areas outside a Part's original
-Display Window remain transparent (checkerboard in the viewer). Pixel readouts
-keep their original file coordinates. Copies, PNG/JPEG **Preview**, and **Active
-Source** EXR/HDR exports follow the crop; full-size copy means the cropped preview
-at full output size. **Layered Source**, Exposure Bracket and Projection exports
-keep their existing ranges. Reset Crop before Active Source export to save the
-complete source. The open source data remains intact.
+Press **M** or choose **View > Mask**. Settings affect all previews of the current
+file. **Done** closes controls and retains the mask; **Clear** removes it.
 
-**View > Reset Crop** restores complete previews. Crop is available only in the
-native view; projected views temporarily ignore it, and returning to native
-restores it. Color/depth changes and refresh preserve the applied crop. Switching
-file, preview or view mode, or starting refresh/level preparation, cancels pending
-edits. A successful Mipmap/Ripmap level change clears the applied crop; failure
-keeps it. Each file has its own crop, retained only for the current session.
+- **Load Mask** imports PNG or flat EXR in the background. Select Part/channel
+  when offered. Failure retains the previous mask. Replacement, closing controls,
+  closing the file and refresh cancel pending imports.
+- PNG defaults to luminance; R/G/B/A are also available. Samples, including 16-bit
+  PNG, are normalized without gamma conversion. EXR uses level 0 and prefers
+  Y, A, R, then the first channel. Values clamp to 0–1; NaN/−Inf become 0, +Inf 1.
+- Mask and source level-0 Display Windows must have equal width/height ratios
+  before pixel-aspect correction. Resolutions may differ; interpolation is bilinear.
+  Zero hides, one keeps. **Invert** applies `1 − mask`. Incompatible Parts display
+  **Mask not applied** and block masked exports until corrected or disabled.
+- **Pick Transparent Color**: click a valid source pixel. RGB compares linear
+  Rec.709 before display transforms; scalar channels compare source values.
+  **Tolerance** is an inclusive absolute per-component difference, initially 0.
+  Deep uses its composite; Anaglyph uses combined linear color; projections pick
+  the nearest source sample. File masks do not use tolerance.
+- Esc/right-click cancels a pending pick. Picking excludes crop/pan/reset gestures.
+  Source/view changes cancel it. New picks/imports reset inversion; Clear resets
+  tolerance. RGB and scalar targets are retained separately within the document.
 
-### Masking and transparent colors
+Masks survive refresh and level/view changes. They affect opacity, not source
+readouts, stored alpha, statistics or Auto ranges. Crop clips the masked canvas;
+projection maps the opacity with the image. See export restrictions below.
 
-Press **M**, choose **View > Mask**, or click the half-filled circle in the
-workspace toolbar. A compact row appears below the preview parameters and above
-the image (directly above the image in minimal view): **Load Mask**,
-**Pick Transparent Color**, **Tolerance**, **Invert**, **Clear**, **Done**.
-Changes apply to every preview in the current file and last for this session.
-Done (or M) closes the row and keeps the applied effect; Clear removes masking.
+## Advanced views
 
-**Pick Transparent Color** changes the cursor to a crosshair. Click one source
-pixel to make matching values transparent, then return to ordinary
-navigation. **Tolerance** defaults to 0 for exact matches; increase it to include
-nearby values. This is an absolute difference in the linear RGB or scalar source
-units: every RGB component must be within the tolerance, including the boundary.
-The field accepts scientific notation; press Enter or leave the field to apply an
-edit. It does not affect file masks. There is no palette or manual color entry.
-Esc or right-click cancels a pending pick and retains the previous mask. Outside picking,
-Esc closes the Mask row. Crop and picking are mutually exclusive; file, preview,
-view and refresh changes cancel pending picks. Invalid/nonfinite pixels and areas
-without source data cannot be selected. Picking does not pan, move the window,
-reset color parameters or double-click into another view.
+| Feature | Entry and use | Limits |
+|---|---|---|
+| Stored levels | **View > Show > Resolution**; Mipmap `(L,L)`, Ripmap `(X,Y)`; sliders load on release | Only levels valid across every Part are offered; no generated pyramid |
+| Stereo | **View > Show > Stereo**; Default, Left Eye, Right Eye, Anaglyph 3D | Requires an unambiguous compatible pair; disabled choices explain why |
+| Deep | **Depth Range**; endpoints included; double-click resets | Base RGBA/Z point samples, Deep Scanline `(0,0)` only |
+| Environment | **View > Show > Projection**; LatLong, Cube, Pers-view, Sphere; **Reset View** | Requires a complete supported environment at the selected level |
 
-RGB picks use linear Rec.709 before exposure, tone mapping or colormaps; single
-channels use their actual scalar value. Each updates the corresponding shared
-RGB/scalar target, retaining the other target (initially black / 0) and tolerance.
-Tolerance can be set before picking or adjusted afterwards; Clear resets it to 0.
-At zero, matching is exact at source FLOAT precision. Deep picks use the current
-composite; Anaglyph picks use the combined linear red/cyan image. Projected picks select the nearest
-source pixel. New picks and imported files start without inversion.
+Level changes prepare all previews before committing. Failure preserves old images.
+Auto recomputes; Fit refits; manual zoom keeps scale and relative center. Readouts
+refer to the selected level. Layer headers retain original dimensions.
 
-**Load Mask** opens the file chooser and reads a PNG or flat EXR in the background.
-Part/channel selectors appear only when needed for the loaded or failed candidate.
-Replacement, closing the row or file, and refresh cancel pending imports; failures
-retain the previous mask. Import tasks belong to the original document and cannot
-apply to a different file after navigation.
+Stereo uses `multiView`/`view` metadata, not Part-name guesses. Anaglyph takes left
+red and right green/blue, aligns by file coordinates and reports both eyes' source
+samples. New Anaglyphs inherit current color-preview settings and then keep their
+own. Single Y eyes are scalar; their Anaglyph treats Y as linear gray. No eye swap,
+optimized stereo matrix or frame playback is provided.
 
-PNG defaults to Luminance (0.2126 R + 0.7152 G + 0.0722 B); R/G/B/A can also be
-selected. Samples are normalized without a gamma or color-space conversion,
-including 16-bit PNG. EXR reads level 0, defaults to the first Part and prefers
-Y, then A, then R, then the first channel. Select another Part/channel when needed;
-Deep mask Parts are unsupported. EXR floats are clamped to 0–1, with NaN/−Inf
-treated as 0 and +Inf as 1.
+Deep composites near-to-far premultiplied point samples, preserving file order
+at equal depth. Readouts show Composite or nearest selected Z; empty pixels are
+transparent. Nonfinite Z does not compose but remains in statistics/raw data.
+Auto uses the composite; source statistics include all stored samples. The shared
+native cache is limited to 1 GiB per Part. Raw EXR preserves all samples within
+exported pixels regardless of Depth Range. Deep Tiled, ZBack volumes, cross-file
+composition and per-pixel sample tables are unsupported.
 
-The mask's Display Window must have exactly the same pixel width/height ratio as
-the source Part's level-0 Display Window, before cropping, projection or pixel
-aspect correction. Different resolutions are resampled bilinearly. Zero hides,
-one keeps, and intermediate values give partial opacity. **Invert** uses 1−mask.
-Each Part is checked independently: an incompatible Part shows **Mask not applied**,
-and Preview / Active Source EXR export is blocked until masking is disabled or a
-compatible mask is selected. A failed candidate remains selectable in the row
-so another EXR Part can be chosen without replacing the active mask.
-
-Crop clips the masked canvas; level changes resample against the complete native
-Display Window. Projected views carry the mask through the same projection sampler.
-Settings survive refresh, level changes and complete/minimal view switches. Source
-values, stored alpha, statistics, Auto ranges and diagnostic overlays remain
-unchanged; the additional mask controls preview opacity independently of stored
-source alpha.
-
-Copies and **Preview PNG** retain mask transparency; **Preview JPEG** composites
-the selected black/white background. HDR uses the same mask for checkerboard
-compositing, while copies remain SDR. **Active Source EXR** multiplies color and
-existing alpha by the mask, adding a same-layer A channel when absent. Fully hidden
-colors are written as zero, even for NaN/Inf. Custom non-color channel values stay
-unchanged. Affected sampled color/alpha channels expand to 1×1; combined YC/YCA
-exports become source-gamut RGB(A), retaining chromaticities under Basic metadata.
-Individual RY/BY ratio channels retain their source values and receive an alpha channel.
-
-Masked Deep Active Source EXR export is blocked: Clear masking to preserve its
-original samples, or save a Preview. Layered Source, Active Source HDR, Exposure
-Bracket and Projection Conversion do not apply masking. The Export dialog states
-whether the selected target applies the mask. None of these operations edits the
-opened source file's pixels.
-
-### NaN/Inf diagnostics
-
-Click the bottom indicator to toggle markers; keyboard focus and Space also work.
-Hollow gray means statistics unavailable, solid gray means no anomalies, and a red
-exclamation means anomalies exist. Selected background indicates markers enabled.
-Markers start off, remain independent per preview, and survive refresh, level
-changes, minimal view and color resets. Loading disables the indicator; ordinary
-rendering keeps it available. A loaded anomaly-free image still permits toggling.
-
-NaN is magenta, +Inf cyan and -Inf yellow, in that priority order. Isolated samples
-use 12-pixel circles; eight-connected regions use outlines, and overlapping screen
-markers merge. Outlines can enclose normal values: use readouts for exact samples.
-Strokes remain opaque and independent of exposure/alpha. Copies and preview
-exports draw them after resizing. Raw EXR and projection-conversion EXR omit them.
-Finite negatives and values above one are not anomalies. With markers off, normal
-SDR component mapping sends NaN/-Inf to black and +Inf to full brightness;
-Scalar Mapping sends NaN to black and infinities to the range ends.
-
-## Stored resolution levels
-
-**View > Show > Resolution** selects a stored `(X,Y)` pair for the file.
-Mipmap uses `(L,L)`; Ripmap has X then Y submenus. The available set is the
-intersection of actual valid pairs across parts. Scanline/ONE_LEVEL restrict it
-to `(0,0)`; mixed Mipmap/Ripmap can restrict it to diagonal pairs.
-
-Preview/footer sliders show target dimensions while dragging and load on release.
-Only the sliders disable during loading; the menu, copying and exporting refer
-to the committed level. Arrow keys and Home/End select levels; slider wheel input
-does not zoom. All open source and Anaglyph previews commit together. Failure or
-cancellation retains the old level and complete images; controls, views, focus and
-toolbar scroll survive successful switches. Single-level files hide the sliders.
-
-Each file starts at `(0,0)`. Refresh and minimal-view changes preserve selection,
-manual parameters and anomaly settings. Auto recomputes, Fit refits, and manual
-zoom keeps its scale and relative center. Data-window origins follow OpenEXR;
-display-window origins stay fixed while width/height shrink with the source
-rounding mode. Readouts describe the selected level, not level-zero coordinates.
-Ripmap keeps its native shape without compensating for different X/Y reductions.
-`wrapmodes`, `ilut` and `xDensity` are descriptive metadata, not extra transforms.
-
-## Multiview and stereo
-
-Singlepart `multiView` preserves the original default-view order; Multipart uses
-`view`, not part names. Unassigned channels display **No view**, and mixed-view
-groups do not receive a single-eye label. Combined layers never cross part or eye
-boundaries. Default prefers that view's color layer.
-
-**View > Show > Stereo** offers Default, Left Eye, Right Eye and
-Anaglyph 3D. Choices are per file and session. Eye shortcuts keep the layer tree
-and other tabs available. Anaglyph requires one unambiguous pair in the default
-color-layer family, equal display windows and equal pixel aspect; disabled items
-explain incompatibility. Manually opening a source layer leaves shortcut mode.
-
-Anaglyph uses left red and right green/blue after applying the same display
-parameters to both eyes. Newly created composites inherit the current preview's
-settings, then retain independent settings. Data windows align by file coordinates;
-a missing eye contributes zero, and two missing eyes give transparency. Readouts
-show both eyes' original samples; statistics include both sources. Pure Y eyes
-use scalar controls independently, while their Anaglyph treats Y as linear gray,
-so default brightness can differ. There is no eye swap or optimized stereo matrix.
-
-Copies and PNG/JPEG capture Anaglyph. Active Source, HDR and brackets require a
-source eye instead. Layered Source remains available for the source document.
-Refresh preserves the stereo state; missing pairs or failed loads retain the old
-committed document. Beachball frames are opened individually, without playback.
-
-## Deep Scanline
-
-Supported previews use base RGBA/Z point samples at `(0,0)`. **Depth Range**
-includes its endpoints, initially spanning all finite Z. Double-click resets it;
-constant depths disable dragging. RGB, independent RGBA/Z, stereo and minimal
-view share the control behavior. Equal-depth samples retain file order while
-near-to-far premultiplied Over produces the composite.
-
-Readouts show **Composite** linear colors or the nearest selected Z. Empty pixels
-show **No samples** and remain transparent. Auto uses finite composed values;
-source statistics include all stored channels/samples before filtering. Nonfinite
-Z never contributes to composition or bounds, but remains in raw data, statistics
-and Z markers. Other markers follow selected samples. An empty interval can thus
-still show invalid-Z markers.
-
-Samples are shared by previews of a part, with a checked 1 GiB native-cache cap
-per part. Range changes recompose without rereading; only a coherent latest result
-is committed. Refresh clamps a manual interval to new bounds and recomputes a
-full-range selection. Color reset does not reset depth. A new Anaglyph inherits
-the interval and applies it to both eyes without changing existing eye pages.
-
-Preview, HDR and bracket outputs use the selected composite. Raw EXR retains all
-native samples, types and file order within exported pixels using Deep Scanline/ZIPS;
-Active Source follows the native crop, while Layered Source keeps full source
-windows. Depth Range never filters raw samples. Selected color exports include
-required A/Z. Deep Multipart requires the Preserve multipart option.
-Deep Tiled, ZBack volumes, cross-file composition and a per-pixel sample table
-are unsupported.
-
-## Environment projections
-
-EXR `envmap` metadata takes precedence. Without it, complete 2:1 color EXR/HDR
-images with square pixels are inferred as LatLong. Cropped/padded, scalar, Deep
-and stereo-derived inputs are not inferred. Channels of a recognized source can
-still use projections. New previews show the source layout.
-
-**View > Show > Projection** offers LatLong, Cube, Pers-view and Sphere. Each
-samples the original selected source level; switching never loses the hidden
-hemisphere or repeatedly resamples a prior preview. Cube is the OpenEXR vertical
-+X/-X/+Y/-Y/+Z/-Z strip. Interpolation joins duplicated longitude endpoints/poles
-and neighboring cube edges/corners.
-
-- Pers-view: left-drag rotates; wheel inside the displayed canvas adjusts horizontal
-  FOV (90° initially, 10°–150°), wheel outside zooms.
-- Sphere: an unlit orthographic textured sphere; left-drag rotates and wheel zooms.
-  Outside the sphere is transparent and has no readout.
-- Middle-drag retains panning/window movement. Ctrl+wheel retains color adjustment.
-  Yaw/pitch are shared; **Reset View** restores +Z forward, +Y up and
-  90° FOV, leaving color and zoom alone. Refresh/minimal view retain orientation.
-- Native readouts remain source-exact; converted readouts say **Interpolated linear**
-  and identify source sample coordinates. Statistics and Auto cover the entire
-  selected source level, independent of orientation.
-
-During interaction, a temporary raster is capped at 512 pixels on its longest
-edge while retaining the logical canvas. Release requests full quality; FOV wheel
-input restores it after 150 ms idle. Copy and preview/conversion saving wait for
-full quality. Raw export remains available. Incomplete cube-tail levels allow
-native viewing/raw export only, with an explanation. Already rendered perspective
-or sphere images cannot reconstruct an environment.
+Environment metadata takes precedence; otherwise complete 2:1 color EXR/HDR with
+square pixels is inferred as LatLong. Cube uses the vertical +X/−X/+Y/−Y/+Z/−Z
+strip. Channels of recognized environments can also project. Pers-view left-drag
+rotates and wheel over the image changes horizontal FOV (10°–150°, default 90°).
+Sphere left-drag rotates; wheel zooms. Middle-drag pans/moves the window.
+Reset View restores +Z forward/+Y up and 90° FOV without resetting color/zoom.
+Interaction uses a reduced raster; release or 150 ms wheel idle requests full
+quality. Copy/preview/conversion export waits for full quality. Converted readouts
+are interpolated; source statistics remain independent of orientation.
 
 ## Windows HDR
 
-Enable HDR in Windows Display Settings, then choose **View > Mode > HDR**. Exposure
-remains available. At 0 EV, linear RGB=1 follows Windows' SDR content white level;
-if querying it fails, the baseline is 80 nits. Finite highlights above one and
-negative components remain in the float pipeline. Scalar layers keep colormaps.
-
-The HDR menu item and toolbar icon are disabled while Windows HDR is off or the
-current display does not support HDR; their tooltip explains why. Turning HDR
-off or moving to an SDR display switches the viewer to Exposure at the same EV.
-The entry becomes available again when HDR is enabled; select it to resume HDR.
-Display availability is checked even outside HDR mode. Moving between displays
-and changing system HDR/SDR brightness refreshes presentation. GPU failures
-fall back to SDR; select HDR again to retry. Copy and PNG/JPEG use
-SDR Exposure at the same EV, independent of the Windows white level. HDR works
-in complete and minimal views; actual hardware, device-loss and mixed-DPI checks
-remain pending. The viewer does not change the system HDR setting.
+Enable HDR in Windows Display Settings, then select **View > Mode > HDR**.
+At 0 EV, linear RGB=1 follows Windows' SDR white level (80 nits if unavailable).
+Exposure remains adjustable. Incompatible displays disable HDR with an explanation.
+Disabling system HDR or moving to SDR returns to Exposure at the same EV; select
+HDR again to resume. GPU failure falls back to SDR. Copy/PNG/JPEG remain SDR at
+the selected EV. The viewer never changes the system HDR setting.
 
 ## Radiance RGBE
 
-Both `#?RADIANCE` and `#?RGBE` are accepted, including flat, modern channel RLE,
-legacy RLE, either scan axis and all directions. Linear RGB has alpha one;
-RGB/R/G/B views are available. XYZE reports an error. There is no source alpha or
-resolution pyramid. Attributes retain original header fields and resolution.
-Valid `PRIMARIES` drive display conversion; absent or all-zero primaries use
-linear sRGB. Other malformed or singular primaries are rejected.
-`EXPOSURE`/`COLORCORR` are descriptive and are not reapplied. Cumulative Radiance
-`PIXASPECT` is height/width and is inverted for display. Source EXR export produces
-one RGB part. Explorer integration remains EXR-only.
+Import supports flat, modern RLE and legacy RLE, either scan axis and all directions.
+XYZE is rejected. RGBE has no alpha/pyramid. Valid PRIMARIES control display
+conversion; absent/all-zero primaries use linear sRGB. Malformed/singular primaries
+are rejected. EXPOSURE/COLORCORR are descriptive, not reapplied. Radiance PIXASPECT
+is height/width and is inverted for display. Source EXR export creates one RGB Part.
 
-## Export
+## Export and copy
 
-**File > Export** captures a completed preview and its parameters; pending renders
-must finish before preview/conversion saving becomes available. Refresh or level
-preparation does not substitute an uncommitted source. Options are remembered
-for the application session. Full size, 2048w, 1024w and 512w are available where
-applicable; JPEG quality and preview transparency background are adjustable.
+Choose **File > Export**. Select target, format and options, then save. Session
+choices are remembered. Preview, Exposure Bracket and flat Active Source EXR/HDR
+offer Original, 2048w, 1024w, 512w and Custom sizes. Width presets only shrink and
+keep the aspect ratio. Custom accepts exact pixel width and height, including
+enlargement. Lock aspect ratio is on by default; changing either dimension updates
+the other. Unlock it to stretch the image. Relocking keeps the custom width and
+restores the source ratio. With aspect locked, switching target/format or receiving
+updated source dimensions does the same. The dialog shows base and output
+dimensions. Size mode, custom dimensions,
+aspect lock and resampling are remembered within the session.
 
-| Target | Content and limits |
-| --- | --- |
-| Preview (PNG/JPEG) | Display canvas or applied native crop, aspect correction, selected projection/depth and enabled markers; HDR display becomes SDR Exposure at the same EV |
-| Active Source (EXR) | Active source channels and selected stored level, restricted to the applied native crop; no crop exports full source windows |
-| Layered Source (EXR) | Selected source level across parts/channels; the Preserve multipart option keeps order, names and windows |
-| Active Source (HDR) | Display-linear source colors/current Deep composite inside the applied native crop, before exposure and tone mapping; missing pixels are black, and RGBE cannot preserve negative/nonfinite values or arbitrary channels/alpha |
-| Exposure Bracket | 3/5/7/9 PNG/JPEG exposures around a center EV, with configurable step, from source-linear colors |
-| Projection | Independent output projection, dimensions and camera; PNG/JPEG apply captured display settings, EXR writes linear converted values |
+Smooth is the default resampling method: Qt smooth scaling for PNG/JPEG, bilinear
+interpolation of floating-point values for EXR/HDR. Nearest neighbor selects source
+samples and is useful for depth, IDs and other numeric channels. EXR resizing does
+not remove NaN/Inf; positive-weight samples can propagate them with Smooth. Source
+EXR/HDR resizing never passes through an 8-bit preview. Brackets resize after the
+existing exposure/color conversion, using the same size for every output.
+Layered Source and Deep Active Source keep their original size; a Deep Preview can
+be resized. Projection retains its separate size controls and projection constraints.
 
-Flat EXR supports HALF/FLOAT and None/RLE/ZIP/PIZ/DWAA/DWAB compression. Use
-FLOAT+ZIP for source-value comparisons; HALF and lossy compression can change
-values. Flat output uses scanlines and does not preserve tiles or the full pyramid.
-Active Source EXR keeps absolute coordinates: its Display Window is the crop and
-its Data Window contains the overlapping source pixels. Missing areas remain
-transparent. A crop with no source pixels fails explicitly; Preview can export
-an empty transparent region. YC/custom subsampling is preserved when the output
-data window is aligned; otherwise affected channels use the loader's expanded
-source samples at full resolution. Uncropped/Layered Source keeps source sampling.
-Partial source crops omit full-environment `envmap` metadata.
-The native crop is captured when Export opens, including for source exports from
-a projected view. Projection conversion and Exposure Bracket retain their own ranges.
-**RGB/YC** includes RGB/Y/RY/BY/A and skips noncolor parts;
-an empty selection fails. **Basic** preserves supported chromaticities, pixel
-aspect, view and environment metadata; **None** removes optional metadata.
-These are selective metadata policies, not an archive of every source attribute.
-Deep required structure is always written. Flattening multiview or Deep Multipart
-is rejected; ordinary parts must have compatible windows/aspect, and Basic mode
-also requires matching chromaticities.
+JPEG offers quality and Black/White background. Export uses the committed source;
+pending work does not substitute an unfinished image.
 
-Projection conversion defaults to cube face size N, or `max(1, round(LatLong width/4))`.
-Outputs are LatLong 4N×2N, Cube N×6N, perspective/sphere 2N×2N. LatLong/Cube/Sphere
-retain their aspect constraints; perspective dimensions and FOV are independent.
-Editing save options does not change the view. Conversion EXR defaults to FLOAT+ZIP,
-linear Rec.709 RGB/RGBA or the scalar's original name/value, one scanline part,
-origin `(0,0)` and pixel aspect one. Sphere adds coverage alpha if needed; scalar
-A uses `coverage.A` for the extra mask. LatLong/Cube write target `envmap`;
-perspective/sphere omit it. Source layout and values remain available through
-Active/Layered Source. HDR/brackets continue to use source layout.
+| Target | Content | Native crop | Mask |
+|---|---|---|---|
+| Clipboard / Preview PNG/JPEG | Display canvas, pixel aspect, current projection/depth, enabled markers; HDR becomes SDR | Yes in native view | Yes; JPEG composites background |
+| Active Source EXR | Active channels and selected level; source values before display transforms | Yes | Flat sources only |
+| Layered Source EXR | Source Parts/channels at selected level; Preserve multipart keeps names/order/windows | No | No |
+| Active Source HDR | Display-linear RGB/current Deep composite before exposure/tone mapping; black gaps | Yes | No |
+| Exposure Bracket | 3/5/7/9 PNG/JPEG files around a center EV and step | No | No |
+| Projection | Independent projection, size and camera; PNG/JPEG display colors or EXR linear values | No | No |
 
-Existing files prompt for Overwrite, Auto Rename or Cancel. Auto Rename fails
-clearly if no candidate name is available. Each output is written to a temporary
-file and committed only after successful completion; errors retain the original.
-An exposure bracket is a series of individual commits: if a later image fails,
-the error lists the files already saved. Simultaneous writers to the same output
-path are not coordinated across processes.
+Flat EXR is Scanline HALF/FLOAT with None/RLE/ZIP/PIZ/DWAA/DWAB. Use FLOAT+ZIP for
+value comparisons; HALF/lossy compression can change values. Tile layout and the
+complete pyramid are not preserved. RGBE cannot preserve arbitrary channels,
+alpha, negatives or nonfinite values. Anaglyph permits Preview and Layered Source;
+select a source eye for Active Source/HDR/brackets.
+
+At Original size, Active EXR uses the crop as Display Window and its source overlap
+as Data Window; no source overlap is an error. Crops retain absolute coordinates. Misaligned sampled
+channels expand to 1×1; aligned/unmodified source sampling is retained. Partial
+environment crops omit `envmap`. Native crop is captured even when exporting from
+a projected view. Layered Source keeps full windows.
+
+Resized Active EXR dimensions describe the Display Window or applied crop, without
+baking in pixel aspect. The output Display Window starts at (0,0); the Data Window
+is scaled relative to that canvas with outward-rounded boundaries. Missing areas
+and uncropped data outside the display canvas are retained. All resized channels
+use 1×1 sampling, after existing channel selection and masking. Pixel aspect,
+chromaticities and view metadata still follow Basic/None; resized outputs omit
+`envmap`. Use Projection when converting environment maps. Original keeps existing
+coordinates and sampling. Active HDR dimensions describe the crop, or the Data
+Window when no crop is applied, with missing pixels black. Preview dimensions
+include display pixel aspect; Exposure Bracket dimensions use the source data size.
+
+Masked flat Active EXR multiplies color and alpha, adding same-layer A when needed;
+fully hidden colors become zero even for NaN/Inf. Custom non-color channels stay
+unchanged. Affected sampled color/alpha expands to 1×1; combined YC becomes
+source-gamut RGB(A). Individual RY/BY retains values and receives alpha.
+Masked Deep Active EXR is blocked: Clear masking or export Preview.
+
+**RGB/YC** includes RGB/Y/RY/BY/A and skips noncolor Parts; empty selections fail.
+**Basic** retains supported chromaticities, pixel aspect, view and environment
+metadata; **None** omits optional metadata. Neither archives every source attribute.
+Deep retains required structure and uses Deep Scanline/ZIPS. Deep/multiview flattening
+is rejected; ordinary flattened Parts need matching geometry/aspect and, with Basic,
+chromaticities. Depth Range never filters native Deep exports.
+
+Projection export defaults to cube face N, or `max(1, round(LatLong width/4))`:
+LatLong 4N×2N, Cube N×6N, perspective/sphere 2N×2N. Perspective size/FOV is independent;
+other projections retain aspect constraints. EXR defaults to FLOAT+ZIP, one Part,
+origin (0,0), aspect 1, Rec.709 RGB(A) or the scalar's original name/value. Sphere
+adds coverage alpha if needed (`coverage.A` for scalar A). Only LatLong/Cube writes
+`envmap`. Export options do not alter the current view.
+
+Existing files offer Overwrite, Auto Rename or Cancel. Single outputs use temporary
+files and commit after successful writes. Brackets commit individually; a later
+failure lists earlier completed files. Separate processes writing the same path
+are not coordinated. Opening a source never modifies it; explicitly overwriting
+that path during export does.
+
+## Windows integration
+
+Open **File > Windows integration...** or run `openexr-shell-config.exe` beside the
+viewer and Shell DLL. Features start off and apply to the current Windows user:
+
+| Option | Result |
+|---|---|
+| File icons and Open with registration | Register EXR/HDR; choose defaults in Windows Settings |
+| Explorer thumbnails | EXR thumbnails |
+| Explorer preview pane | EXR preview; open the pane with Alt+P |
+
+**Set default for EXR / HDR...** registers associations and opens Windows Settings;
+confirm each default there. It does not apply thumbnail/preview checkbox changes.
+If Settings cannot open, registration remains and the manager reports the failure.
+**Apply** enables checked features and undoes unchecked recorded features. Disable
+and enable are separate transactions: a later enable failure leaves disabled
+features off. **Undo all** reverses recorded integration.
+
+**Keep the executable directory and hidden `.openexr-shell-<SID>.state` journal
+until Undo all succeeds. Undo before moving or deleting a portable copy.** The
+directory must be writable to enable integration. Conflicting handlers/copies are
+not overwritten; undo from the original copy first. Undo restores only values still
+matching this copy's writes, preserving subsequent changes by other software.
+A moved copy retaining its journal can undo old paths before enabling new ones.
+
+Upgrades/uninstalls call the same manager. Failed rollback or files in use pauses
+the operation. Close the viewer, manager and preview windows, then retry; sign out
+if Shell hosts retain the DLL. Upgrades turn integration off. Windows owns default
+choices and icon/thumbnail caches: select another default in Settings when removing
+the viewer; cached images may remain temporarily.
+
+Shell original decoding accepts one flat Scanline/ONE_LEVEL Tiled Part containing
+only 1×1 R/G/B and optional A. Thumbnails prefer embedded previews; the pane prefers
+supported originals and falls back to embedded previews. Other layouts require an
+embedded preview. Output is 0 EV SDR, capped at 2048 pixels on the longest edge;
+original decoding is limited to 16 million pixels and a 256 MiB decoder budget.
+Cancellation/deadlines end requests, but an active I/O/decompression call is not
+forcibly interrupted. HDR files have associations only, not Shell image previews.
+
+If previews are absent, check Explorer options/policies, format limits and whether
+Windows blocks the file's origin. The manager does not change those policies or
+remove origin marks. Use **Refresh** for status. See
+[Shell commands and recovery](development.md#shell-commands-and-recovery) for CLI use.

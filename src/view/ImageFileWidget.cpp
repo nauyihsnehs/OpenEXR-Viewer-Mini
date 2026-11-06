@@ -71,13 +71,12 @@
 #include <vector>
 
 #include "GraphicsView.h"
-#include "FramebufferInfo.h"
-#include "PixelReadoutLabel.h"
+#include "PreviewInfo.h"
 #include <QPointer>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
-#include "RGBFramebufferWidget.h"
-#include "YFramebufferWidget.h"
+#include "FramebufferWidget.h"
+#include <model/framebuffer/YFramebufferModel.h>
 
 static void setSubWindowFrameVisible(QMdiSubWindow* subWindow, bool visible)
 {
@@ -225,7 +224,7 @@ static QString compressionDescription(Imf::Compression compression)
 
 
 struct ImageFileWidget::PreparedPreview {
-    QWidget*          widget = nullptr;
+    FramebufferWidget* widget = nullptr;
     FramebufferModel* model  = nullptr;
     QString           key;
     QString           title;
@@ -259,9 +258,8 @@ struct ImageFileWidget::RefreshTransaction {
     std::vector<ResolutionLevel> levels;
 };
 
-template<typename Widget, typename Model>
 void configureFramebuffer(
-  Widget* widget, Model* model, ImageFileWidget* receiver)
+  FramebufferWidget* widget, FramebufferModel* model, ImageFileWidget* receiver)
 {
     QObject::connect(
       model,
@@ -294,44 +292,22 @@ void configureFramebuffer(
       &FramebufferModel::readinessChanged,
       receiver,
       &ImageFileWidget::activeFramebufferChanged);
-    QObject::connect(widget, &Widget::minimalViewRequested,
+    QObject::connect(widget, &FramebufferWidget::minimalViewRequested,
                      receiver, &ImageFileWidget::minimalViewRequested);
     widget->setModel(model);
 }
 
 
-ImageFileWidget::ImageFileWidget(const QString& filename, QWidget* parent, bool asynchronous)
+ImageFileWidget::ImageFileWidget(const QString& filename, QWidget* parent)
   : QWidget(parent)
   , m_img(nullptr)
-  , m_openedFolder(QDir::homePath())
+  , m_openedFolder(QFileInfo(filename).absolutePath())
+  , m_openedFilename(filename)
   , m_rgbPreviewMode(RGBFramebufferModel::Preview_Exposure)
-  , m_isStream(false)
 {
     setupLayout();
-
-    // Open the file
-    if (asynchronous) {
-        m_openedFilename = filename;
-        m_openedFolder = QFileInfo(filename).absolutePath();
-        startInputOpen(false, {});
-    } else open(filename);
+    startInputOpen(false, {});
 }
-
-
-ImageFileWidget::ImageFileWidget(std::istream& stream, QWidget* parent)
-  : QWidget(parent)
-  , m_img(nullptr)
-  , m_openedFolder(QDir::homePath())
-  , m_rgbPreviewMode(RGBFramebufferModel::Preview_Exposure)
-  , m_isStream(true)
-{
-    setupLayout();
-
-
-    // Open the file
-    open(stream);
-}
-
 
 ImageFileWidget::~ImageFileWidget()
 {
@@ -491,14 +467,10 @@ ImageFileWidget::SavedDocument ImageFileWidget::captureDocumentState() const
         SavedPreview preview;
         preview.key = window->property("layerKey").toString();
         preview.stereoKeys = window->property("stereoKeys").toStringList();
-        if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(window->widget()))
-            preview.preview = rgb->previewState();
-        if (
-          auto* scalar
-          = qobject_cast<YFramebufferWidget*>(window->widget()))
-            preview.preview = scalar->previewState();
-        if (auto* view = window->findChild<GraphicsView*>())
-            preview.view = view->viewState();
+        if (auto* page = qobject_cast<FramebufferWidget*>(window->widget())) {
+            preview.preview = page->previewState();
+            preview.view = page->graphicsView()->viewState();
+        }
         const auto* model = framebufferModel(window);
         if (model && model->isImageLoaded())
             preview.canvas = PreviewImage::Geometry(*model).sceneWindow();
@@ -509,20 +481,16 @@ ImageFileWidget::SavedDocument ImageFileWidget::captureDocumentState() const
 
 
 void ImageFileWidget::restorePreview(
-  QWidget* widget, const SavedPreview& state) const
+  FramebufferWidget* widget, const SavedPreview& state) const
 {
-    if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(widget))
-        rgb->restorePreviewState(state.preview);
-    if (auto* scalar = qobject_cast<YFramebufferWidget*>(widget))
-        scalar->restorePreviewState(state.preview);
-    if (auto* view = widget->findChild<GraphicsView*>())
-        view->restoreViewState(state.view);
+    widget->restorePreviewState(state.preview);
+    widget->graphicsView()->restoreViewState(state.view);
 }
 
 
 void ImageFileWidget::refresh()
 {
-    if (m_isStream || m_documentState != DocumentReady) return;
+    if (m_documentState != DocumentReady) return;
     prepareDocument(m_resolutionLevel, true);
 }
 
@@ -797,9 +765,9 @@ void ImageFileWidget::commitResolutionLevel()
         auto it = std::find_if(windows.begin(), windows.end(), [&prepared](QMdiSubWindow* window) {
             return window->property("layerKey").toString() == prepared.key;
         });
-        if (it == windows.end() ||
-            bool(qobject_cast<RGBFramebufferWidget*>((*it)->widget())) !=
-            bool(qobject_cast<RGBFramebufferWidget*>(prepared.widget))) {
+        const auto* current = it == windows.end() ? nullptr : framebufferModel(*it);
+        if (!current || bool(dynamic_cast<const YFramebufferModel*>(current)) !=
+                        bool(dynamic_cast<YFramebufferModel*>(prepared.model))) {
             abortRefresh(tr("The open previews changed during the level switch; previous images retained."));
             return;
         }
@@ -817,7 +785,7 @@ void ImageFileWidget::commitResolutionLevel()
     m_resolutionLevels = transaction->levels;
     for (size_t i = 0; i < destinations.size(); ++i) {
         auto* window = destinations[i];
-        auto* page = window->widget();
+        auto* page = qobject_cast<FramebufferWidget*>(window->widget());
         auto& prepared = transaction->prepared[i];
         auto* old = const_cast<FramebufferModel*>(framebufferModel(window));
         previous.push_back(old);
@@ -825,14 +793,8 @@ void ImageFileWidget::commitResolutionLevel()
         disconnect(old, nullptr, window, nullptr);
         auto* controls = page->findChild<QScrollArea*>("previewControlsScroll");
         const int scroll = controls ? controls->horizontalScrollBar()->value() : 0;
-        if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(page)) {
-            const auto state = qobject_cast<RGBFramebufferWidget*>(prepared.widget)->previewState();
-            rgb->adoptPreparedModel(static_cast<RGBFramebufferModel*>(prepared.model), state);
-        } else {
-            const auto state = qobject_cast<YFramebufferWidget*>(prepared.widget)->previewState();
-            qobject_cast<YFramebufferWidget*>(page)->adoptPreparedModel(static_cast<YFramebufferModel*>(prepared.model), state);
-        }
-        page->findChild<GraphicsView*>()->restoreViewState(transaction->saved.previews[i].view);
+        page->adoptPreparedModel(prepared.model, prepared.widget->previewState());
+        page->graphicsView()->restoreViewState(transaction->saved.previews[i].view);
         window->setWindowTitle(prepared.model->resolutionLevelCount() > 1
           ? prepared.title + tr(" — Level %1 (%2 × %3)")
               .arg(QString::fromStdString(m_resolutionLevel.toString()))
@@ -1117,7 +1079,7 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createStereoPreview(OpenEXRIma
     preview.compression = tr("Left: %1; Right: %2")
       .arg(compressionDescription(source->header(pair.eyes[0]->getPart()).compression()),
            compressionDescription(source->header(pair.eyes[1]->getPart()).compression()));
-    std::unique_ptr<RGBFramebufferWidget> widget(new RGBFramebufferWidget(this));
+    std::unique_ptr<FramebufferWidget> widget(new FramebufferWidget(FramebufferWidget::Color, this));
     auto* model = new RGBFramebufferModel("", RGBFramebufferModel::Layer_RGB, widget.get());
     model->setMaskReferenceSize(maskReferenceSize(source->header(pair.eyes[0]->getPart())));
     model->setMaskState(m_maskState);
@@ -1159,36 +1121,21 @@ ImageFileWidget::PreparedPreview ImageFileWidget::createPreview(
                         || type == LayerItem::B || type == LayerItem::A
                         || type == LayerItem::Y || type == LayerItem::RY
                         || type == LayerItem::BY || type == LayerItem::GENERAL;
-    if (scalar) {
-        std::unique_ptr<YFramebufferWidget> widget(
-          new YFramebufferWidget(this));
-        auto* model
-          = new YFramebufferModel(item->getOriginalFullName(), widget.get());
-        model->setMaskReferenceSize(maskReferenceSize(source->header(partId)));
-        model->setMaskState(m_maskState);
-        if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
-        configureFramebuffer(widget.get(), model, this);
-        model->load(source->sharedEXR(), partId, level);
-        preview.widget = widget.release();
-        preview.model  = model;
-        return preview;
-    }
-
-    const auto input = colorInput(item);
-    std::unique_ptr<RGBFramebufferWidget> widget(
-      new RGBFramebufferWidget(this));
-    auto* model = new RGBFramebufferModel(
-      item->getOriginalFullName(),
-      input.layout,
-      widget.get());
+    std::unique_ptr<FramebufferWidget> widget(new FramebufferWidget(
+      scalar ? FramebufferWidget::Scalar : FramebufferWidget::Color, this));
+    const auto input = scalar ? RGBFramebufferModel::Input() : colorInput(item);
+    FramebufferModel* model = scalar
+      ? static_cast<FramebufferModel*>(new YFramebufferModel(item->getOriginalFullName(), widget.get()))
+      : new RGBFramebufferModel(item->getOriginalFullName(), input.layout, widget.get());
     model->setMaskReferenceSize(maskReferenceSize(source->header(partId)));
     model->setMaskState(m_maskState);
     if (level == m_resolutionLevel) model->setPreviewCrop(m_cropRect);
     widget->setPreviewMode(m_rgbPreviewMode);
     configureFramebuffer(widget.get(), model, this);
-    model->load(source->sharedEXR(), partId, input.channels, level);
+    if (scalar) static_cast<YFramebufferModel*>(model)->load(source->sharedEXR(), partId, level);
+    else static_cast<RGBFramebufferModel*>(model)->load(source->sharedEXR(), partId, input.channels, level);
     preview.widget = widget.release();
-    preview.model  = model;
+    preview.model = model;
     return preview;
 }
 
@@ -1278,32 +1225,15 @@ FramebufferModel* ImageFileWidget::openLayer(const LayerItem* item)
 
 GraphicsView* ImageFileWidget::activeGraphicsView() const
 {
-    QMdiSubWindow* subWindow = m_mdiArea->activeSubWindow();
-
-    if (!subWindow) return nullptr;
-
-    return subWindow->findChild<GraphicsView*>("graphicsView");
+    const auto* page = activePreviewWidget();
+    return page ? page->graphicsView() : nullptr;
 }
 
-
-const FramebufferModel*
-ImageFileWidget::framebufferModel(QMdiSubWindow* subWindow) const
+const FramebufferModel* ImageFileWidget::framebufferModel(QMdiSubWindow* subWindow) const
 {
-    if (!subWindow) return nullptr;
-
-    RGBFramebufferWidget* rgbWidget
-      = qobject_cast<RGBFramebufferWidget*>(subWindow->widget());
-
-    if (rgbWidget) return rgbWidget->framebufferModel();
-
-    YFramebufferWidget* yWidget
-      = qobject_cast<YFramebufferWidget*>(subWindow->widget());
-
-    if (yWidget) return yWidget->framebufferModel();
-
-    return nullptr;
+    const auto* page = subWindow ? qobject_cast<FramebufferWidget*>(subWindow->widget()) : nullptr;
+    return page ? page->framebufferModel() : nullptr;
 }
-
 
 const FramebufferModel* ImageFileWidget::activeFramebufferModel() const
 {
@@ -1355,10 +1285,10 @@ void ImageFileWidget::setStereoMode(StereoMode mode)
         return;
     }
     auto* model = m_pendingStereo->model;
-    auto* page = qobject_cast<RGBFramebufferWidget*>(m_pendingStereo->widget);
-    const auto* current = qobject_cast<RGBFramebufferWidget*>(activePreviewWidget());
-    const bool inheritParameters = current != nullptr;
-    PreviewState parameters = current ? current->previewState() : PreviewState();
+    auto* page = m_pendingStereo->widget;
+    const auto* current = activePreviewWidget();
+    const bool inheritParameters = current && !current->isScalar();
+    PreviewState parameters = inheritParameters ? current->previewState() : PreviewState();
     if (activeFramebufferModel()) parameters.depth = activeFramebufferModel()->depthRange();
     const auto* oldModel = activeFramebufferModel();
     const QPoint oldOrigin = oldModel ? oldModel->getDataWindow().topLeft() : QPoint();
@@ -1374,7 +1304,7 @@ void ImageFileWidget::setStereoMode(StereoMode mode)
         auto state = viewState;
         const QPointF offset = QPointF(oldOrigin) - QPointF(model->getDataWindow().topLeft());
         state.center += QPointF(offset.x() * model->pixelAspectRatio(), offset.y());
-        page->findChild<GraphicsView*>()->restoreViewState(state);
+        page->graphicsView()->restoreViewState(state);
     });
     connect(model, &FramebufferModel::imageChanged, this, [this, model] {
         if (!m_pendingStereo || m_pendingStereo->model != model || !model->isPreviewReady()) return;
@@ -1397,8 +1327,8 @@ void ImageFileWidget::setRgbPreviewMode(RGBFramebufferModel::PreviewMode mode)
     m_rgbPreviewMode = mode;
 
     const auto applyMode = [mode](QWidget* widget) {
-        if (auto* rgb = qobject_cast<RGBFramebufferWidget*>(widget))
-            rgb->setPreviewMode(mode);
+        if (auto* page = qobject_cast<FramebufferWidget*>(widget))
+            page->setPreviewMode(mode);
     };
     if (m_initialPrepared) applyMode(m_initialPrepared->widget);
     if (m_refresh) {
@@ -1412,16 +1342,16 @@ void ImageFileWidget::setRgbPreviewMode(RGBFramebufferModel::PreviewMode mode)
     }
 }
 
-QWidget* ImageFileWidget::activePreviewWidget() const
+FramebufferWidget* ImageFileWidget::activePreviewWidget() const
 {
     QMdiSubWindow* subWindow = m_mdiArea->activeSubWindow();
-    return subWindow ? subWindow->widget() : nullptr;
+    return subWindow ? qobject_cast<FramebufferWidget*>(subWindow->widget()) : nullptr;
 }
 
 
 QString ImageFileWidget::framebufferStatusText(QMdiSubWindow* subWindow) const
 {
-    const QString path = m_isStream ? tr("Stream") : m_openedFilename;
+    const QString path = m_openedFilename;
 
     if (!subWindow) return path;
 
@@ -1452,7 +1382,7 @@ QString ImageFileWidget::activeFramebufferStatusText() const
 QString
 ImageFileWidget::framebufferStatusToolTip(QMdiSubWindow* subWindow) const
 {
-    const QString path = m_isStream ? tr("Stream") : m_openedFilename;
+    const QString path = m_openedFilename;
 
     if (!subWindow) return path;
 
@@ -1625,62 +1555,6 @@ void ImageFileWidget::syncInspector(bool followSelection)
         if (keys.isEmpty()) keys << window->property("layerKey").toString();
     }
     m_inspector->setActivePreviews(keys, followSelection);
-}
-
-
-void ImageFileWidget::open(const QString& filename)
-{
-    assert(!m_isStream);
-
-    // Open the file
-    m_openedFilename = filename;
-    m_openedFolder   = QFileInfo(m_openedFilename).absolutePath();
-
-    // Attempt opening the image
-    OpenEXRImage* imageLoaded = nullptr;
-
-    try {
-        imageLoaded = new OpenEXRImage(m_openedFilename, this);
-    } catch (std::exception& e) {
-        onLoadFailed(e.what());
-
-        delete imageLoaded;
-
-        return;
-    }
-
-    // No error so far, continue normal execution
-    if (m_img) clearImage();
-
-    m_img = imageLoaded;
-
-    afterOpen();
-}
-
-
-void ImageFileWidget::open(std::istream& stream)
-{
-    assert(m_isStream);
-
-    // Attempt opening the image
-    OpenEXRImage* imageLoaded = nullptr;
-
-    try {
-        imageLoaded = new OpenEXRImage(stream, this);
-    } catch (std::exception& e) {
-        onLoadFailed(e.what());
-
-        delete imageLoaded;
-
-        return;
-    }
-
-    // No error so far, continue normal execution
-    if (m_img) clearImage();
-
-    m_img = imageLoaded;
-
-    afterOpen();
 }
 
 

@@ -29,6 +29,7 @@ class SaveImageDialog: public QDialog
     void setHdrDisplayPreview(bool enabled);
     void setMaskInfo(bool active, bool ready, const QString& error);
     void setEnvironmentSource(const EnvironmentProjection::Snapshot& source);
+    void setSourceSizes(const ImageSave::Source& source);
     void setSourceState(bool available, bool previewReady, const QString& error = QString(), bool derived = false);
 
   public slots:
@@ -47,6 +48,10 @@ class SaveImageDialog: public QDialog
     void requestSave();
     void browse();
     void updateProjectionControls(bool defaults);
+    void updateSizeControls(bool heightEdited = false);
+    bool canResize() const;
+    QSize baseSize() const;
+    QSize outputSize() const;
 
     ImageSave::Target target() const;
     ImageSave::Format format() const;
@@ -64,6 +69,11 @@ class SaveImageDialog: public QDialog
     QLabel* m_maskNotice = nullptr;
     bool m_readinessStatus = true;
     QString m_previewError;
+    QSize m_previewSize;
+    QSize m_exrSize;
+    QSize m_hdrSize;
+    QSize m_bracketSize;
+    QSize m_customSize;
     EnvironmentProjection::Snapshot m_environment;
     QWidget* m_projectionPanel = nullptr;
     QComboBox* m_projectionType = nullptr;

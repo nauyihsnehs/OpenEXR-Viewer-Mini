@@ -1,95 +1,69 @@
 # OpenEXR Viewer Mini
 
-A desktop viewer for inspecting OpenEXR and Radiance RGBE images, source channels,
-metadata and HDR values. Built with Qt Widgets and OpenEXR; derived from
+A Qt desktop viewer for OpenEXR and Radiance RGBE images, source channels,
+metadata and HDR values. Derived from
 [Alban Fichet's OpenEXR Viewer](https://github.com/afichet/openexr-viewer).
 
-## What it does
+## Start
 
-- Open `.exr` and `.hdr` files from the menu, command line or drag and drop.
-- Browse parts, layers, channels and metadata; inspect source values and NaN/Inf.
-- Adjust exposure, tone mapping and Scalar Mapping ranges for RGB luminance or
-  individual channels.
-- View stored Mipmap/Ripmap levels, stereo pairs, Deep Scanline depth ranges and
-  environment projections.
-- Switch between the complete workspace and a compact image window.
-- Drag a shared crop across layers and channels; copy previews or export PNG/JPEG, source EXR/HDR, exposure brackets and projection conversions.
-- Apply shared PNG/EXR masks or click a pixel to pick a transparent color from the inline Mask controls (M); retain masking in previews, copies and flat Active Source EXR exports.
-- On Windows, present floating-point HDR and optionally integrate with Explorer.
+Open `.exr` or `.hdr` files with **File > Open**, drag and drop, or command-line
+paths. In **View > Show > Inspector**, select an item to inspect it; double-click
+a layer or channel to open its preview. Hover over the image for source values.
 
-## Status and platforms
+- Wheel: zoom. **0**: fit. **1**: 100%. Drag: pan.
+- **Ctrl+wheel**: adjust the current display parameter. Right-click: reset it.
+- Double-click the image: switch between workspace and minimal view.
+- **C**: crop. **M**: mask. **Ctrl+S**: export.
 
-**Windows x64 is the primary release target.** This repository's release preparation
-has been reviewed statically. Builds, manual acceptance, installer checks and
-HDR hardware acceptance remain pending. See [Release Readiness](docs/release-readiness.md)
-for the feature audit, known risks and exact verification boundaries.
+## Capabilities
 
-| Platform | Current scope |
-| --- | --- |
-| Windows x64 | Viewer, portable ZIP, per-user NSIS installer; optional Windows 11 Explorer integration; HDR requires a compatible display and Direct3D 11 presentation |
-| Linux | Qt viewer and desktop/MIME installation rules; build and packaging unverified |
-| macOS | Qt viewer and application bundle configuration; build and deployment unverified |
+| Area | Features |
+|---|---|
+| Inspect | Scanline/Tiled EXR, Multipart, RGBE, layers, channels, attributes, source samples and NaN/Inf |
+| Display | Exposure, five tone curves, seven colormaps, scalar ranges, crop, PNG/EXR masks and transparent-color picking |
+| Advanced views | Stored Mipmap/Ripmap levels, stereo, Deep Scanline depth ranges and environment projections |
+| Output | Clipboard, PNG/JPEG previews, active/layered source EXR, RGBE HDR, exposure brackets and projection conversion |
+| Windows | Floating-point HDR; optional file associations, EXR thumbnails and Explorer preview pane |
 
-HDR presentation and Explorer integration are Windows-specific. Qt5 source
-compatibility remains in CMake; the Windows baseline is Qt 6.11/MSVC x64.
-Upstream package-store listings do not establish availability of this fork.
+Deep Tiled, ZBack volumes, XYZE, full OCIO color management, sequences and stdin
+are unsupported. Source EXR export is selective, not an archival copy of every
+attribute, tile or resolution level. See the [User Guide](docs/user-guide.md).
 
-## Windows quick start
+## Install or build
 
-When Windows assets are available, use this repository's
+When available, download this fork's packages from
 [Releases](https://github.com/nauyihsnehs/OpenEXR-Viewer-Mini/releases).
-Extract the portable ZIP and run `openexr-viewer.exe`, keeping its DLLs and plugin
-folders together. The NSIS package installs for the current user under
-`LocalAppData/Programs`. Both formats start with Explorer integration off.
+Extract the portable ZIP and run `openexr-viewer.exe` with its DLLs and plugin
+folders intact. The NSIS installer installs for the current user. Explorer
+integration starts disabled in both formats.
 
-To build from source with Git, Visual Studio C++ x64 tools, CMake and Qt installed:
+With Git, CMake, Visual Studio C++ x64 tools and Qt installed:
 
 ```powershell
 .\build_windows.ps1 -Configuration Release -QtPath 'C:/Qt/6.11.1/msvc2022_64' -Portable
 ```
 
-This single script acquires missing dependency sources in `dependencies/`, builds
-shared and optional Shell dependencies, compiles the viewer and deploys its runtime
-files. Subsequent runs use incremental builds. With Qt at the default path (or
-`QT_ROOT_DIR` set), the everyday command is simply `.\build_windows.ps1`.
-Dependency sources survive deletion of `build/`.
+Use `-Package` for NSIS or add `-WithoutShell` for the viewer alone.
+See [Development](docs/development.md) for prerequisites, incremental builds and
+Linux/macOS commands.
 
-The current version produces `build/openexr-viewer-0.6.1-windows-x64.zip`.
-Use `-Package` instead of `-Portable` for NSIS, or `-WithoutShell` for a viewer-only
-build. Existing build caches keep their toolchain. New builds select the newest
-installed Visual Studio supported by CMake; `-Generator` can select a specific
-version. Automated test and benchmark sources have been removed; the release
-checklist describes pending manual validation. The [development guide](docs/development.md)
-covers prerequisites and paths.
+## Platform status
 
-Choose **File > Open**, then use **View > Show > Inspector**: single-click a layer
-to inspect its details, and double-click to open its preview. Hover over the
-image for source coordinates and values. Use the wheel to zoom, **Ctrl+wheel** to
-adjust color parameters, and double-click the image to enter or leave minimal view.
+| Platform | Implementation | Verification |
+|---|---|---|
+| Windows x64 | Main target; viewer, HDR, optional Shell, ZIP and NSIS | Static review only; build, hardware and package acceptance pending |
+| Linux | SDR viewer, native window frame, desktop/MIME metadata | Native build and runtime unverified |
+| macOS | SDR viewer, native window frame, bundle and Qt deployment rules | Native build, dependency deployment, signing and notarization unverified |
 
 **Before moving or deleting a portable copy with Explorer integration enabled,
-use Undo all in File > Windows integration...** Keep its hidden rollback journal
-until undo succeeds. See [Windows Integration](docs/windows-shell.md).
-
-## Important limits
-
-- Deep preview supports base RGBA/Z point samples in Deep Scanline at level `(0,0)`.
-  Deep Tiled, ZBack volumes, cross-file compositing and per-pixel sample inspection
-  are unsupported.
-- RGBE import supports flat, modern RLE and legacy RLE. XYZE is unsupported.
-- Raw flat EXR exports contain the selected resolution level as scanlines, not
-  the original tile layout or complete resolution pyramid.
-- Display color conversion uses chromaticities to linear Rec.709, without
-  white-point adaptation or a full ACES/OCIO display pipeline.
-- Files are viewed individually; sequence playback and standard-input opening
-  are unsupported.
+use Undo all and retain its rollback journal until undo succeeds.**
+See [Windows integration](docs/user-guide.md#windows-integration).
 
 ## Documentation
 
-- [User Guide](docs/user-guide.md): controls, formats, display conventions and exports.
-- [Development](docs/development.md): dependencies, building, packaging and architecture.
-- [Release Readiness](docs/release-readiness.md): full feature assessment, platform matrix and pending acceptance.
-- [Windows Integration](docs/windows-shell.md): registration, undo, previews and recovery.
+- [User Guide](docs/user-guide.md): operation, formats, exports and recovery.
+- [Development](docs/development.md): build, deployment and maintenance.
+- [功能与跨平台评估](docs/release-readiness.md): Chinese feature audit, risks and verification limits.
 
 ## License and credits
 

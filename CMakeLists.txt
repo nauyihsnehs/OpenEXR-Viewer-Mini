@@ -22,18 +22,9 @@ include(GNUInstallDirs)
 
 
 if (APPLE)
-    set(CMAKE_SKIP_BUILD_RPATH FALSE)
-    set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
-    set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
-    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
-
     set(MACOSX_BUNDLE_BUNDLE_NAME "OpenEXR-Viewer")
-    set(MACOSX_BUNDLE_CONTENTS "${CMAKE_CURRENT_BINARY_DIR}/${MACOSX_BUNDLE_BUNDLE_NAME}.app/Contents")
-    set(MACOSX_BUNDLE_RESOURCES "${MACOSX_BUNDLE_CONTENTS}/Resources")
     set(MACOSX_BUNDLE_ICON_FILE "openexr-viewer.icns")
     set(MACOSX_BUNDLE_ICON "${PROJECT_SOURCE_DIR}/deploy/icon/${MACOSX_BUNDLE_ICON_FILE}")
-    execute_process(COMMAND ${CMAKE_COMMAND} -E make_directory "${MACOSX_BUNDLE_RESOURCES}")
-    execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MACOSX_BUNDLE_ICON}" "${MACOSX_BUNDLE_RESOURCES}")
 endif (APPLE)
 
 
@@ -87,12 +78,12 @@ set(PROJECT_SOURCES
     src/view/mainwindow.ui
     src/view/WorkspaceWidgets.cpp
     src/view/WorkspaceWidgets.h
+    src/view/PreviewInfo.cpp
+    src/view/PreviewInfo.h
     src/view/ViewerIcons.cpp
     src/view/ViewerIcons.h
     src/view/MinimalImageWidget.cpp
     src/view/MinimalImageWidget.h
-    src/view/CropIndicator.h
-    src/view/CropIndicator.cpp
 
     src/view/about.cpp
     src/view/about.h
@@ -106,15 +97,6 @@ set(PROJECT_SOURCES
     src/view/GraphicsView.cpp
     src/view/GraphicsView.h
 
-    src/view/ComboBoxBehavior.cpp
-    src/view/ComboBoxBehavior.h
-
-    src/view/FramebufferInfo.h
-    src/view/PixelReadoutLabel.cpp
-    src/view/PixelReadoutLabel.h
-    src/view/NonFiniteIndicator.cpp
-    src/view/NonFiniteIndicator.h
-
     src/io/ImageSave.cpp
     src/io/ImageSave.h
 
@@ -124,13 +106,9 @@ set(PROJECT_SOURCES
     src/view/MaskingControls.cpp
     src/view/MaskingControls.h
 
-    src/view/RGBFramebufferWidget.cpp
-    src/view/RGBFramebufferWidget.h
-    src/view/RGBFramebufferWidget.ui
-
-    src/view/YFramebufferWidget.cpp
-    src/view/YFramebufferWidget.h
-    src/view/YFramebufferWidget.ui
+    src/view/FramebufferWidget.cpp
+    src/view/FramebufferWidget.h
+    src/view/FramebufferWidget.ui
 
     src/view/ScalarMappingControls.cpp
     src/view/ScalarMappingControls.h
@@ -190,10 +168,6 @@ set(PROJECT_SOURCES
     src/model/framebuffer/ToneMapping.cpp
     src/model/framebuffer/ToneMapping.h
 
-    # Stream
-    src/model/StdIStream.cpp
-    src/model/StdIStream.h
-
     # ------------------------------------------------------------------------
     # Utilities
     # ------------------------------------------------------------------------
@@ -223,6 +197,10 @@ if(WIN32)
     list(APPEND PROJECT_SOURCES src/view/HdrRenderer.cpp src/view/HdrRenderer.h deploy/windows/openexr-viewer.rc)
     set_source_files_properties(deploy/windows/openexr-viewer.rc PROPERTIES
         INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/deploy/icon")
+elseif(APPLE)
+    list(APPEND PROJECT_SOURCES "${MACOSX_BUNDLE_ICON}")
+    set_source_files_properties("${MACOSX_BUNDLE_ICON}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
 endif()
 
 set(VIEWER_APP_FLAGS)
@@ -243,12 +221,10 @@ if (APPLE)
         OUTPUT_NAME ${MACOSX_BUNDLE_BUNDLE_NAME}
         MACOSX_BUNDLE TRUE
         MACOSX_RPATH TRUE
-        MACOSX_FRAMEWORK_IDENTIFIER com.gitlab.afichet.openexrviewer
-        XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@loader_path/Libraries"
-        RESOURCE "${RESOURCE_FILES}"
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.nauyihsnehs.OpenEXRViewerMini
+        INSTALL_RPATH "@executable_path/../Frameworks"
         XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME TRUE
-        XCODE_ATTRIBUTE_EXECUTABLE_NAME "exeName"
-)
+    )
 
 endif ()
 
@@ -355,7 +331,7 @@ elseif (WIN32)
     )
 
     install(FILES
-        docs/user-guide.md docs/development.md docs/release-readiness.md docs/windows-shell.md
+        docs/user-guide.md docs/development.md docs/release-readiness.md
         DESTINATION docs)
 
     set(CMAKE_INSTALL_OPENMP_LIBRARIES TRUE)
@@ -421,7 +397,12 @@ endif("${CPACK_GENERATOR}" STREQUAL "PackageMaker")
 
 if (APPLE)
     set(CPACK_BUNDLE_NAME "${MACOSX_BUNDLE_BUNDLE_NAME}")
-    set(CPACK_BUNDLE_PLIST "${MACOSX_BUNDLE_CONTENTS}/Info.plist")
+    set(CPACK_BUNDLE_PLIST "${CMAKE_CURRENT_BINARY_DIR}/openexr-viewer-Info.plist")
+    add_custom_command(TARGET openexr-viewer POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_BUNDLE_DIR:openexr-viewer>/Contents/Info.plist"
+            "${CPACK_BUNDLE_PLIST}"
+        VERBATIM)
     set(CPACK_PACKAGE_ICON "${MACOSX_BUNDLE_ICON}")
     set(CPACK_BUNDLE_ICON "${MACOSX_BUNDLE_ICON}")
 endif (APPLE)

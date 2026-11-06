@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 PreviewImage::Geometry::Geometry(const QRect& data, const QRect& display, double aspect)
@@ -78,17 +79,23 @@ PreviewImage::Snapshot PreviewImage::capture(const FramebufferModel& model)
 
 QImage PreviewImage::render(const Snapshot& snapshot, int maxWidth, const QColor& background)
 {
+    return render(snapshot, snapshot.geometry.outputSize(maxWidth), Qt::SmoothTransformation, background);
+}
+
+QImage PreviewImage::render(const Snapshot& snapshot, const QSize& size,
+                            Qt::TransformationMode transformation, const QColor& background)
+{
     const QImage& source = snapshot.image;
     if (source.isNull()) return {};
     const Geometry& geometry = snapshot.geometry;
-    const QSize size = geometry.outputSize(maxWidth);
-    if (size.isEmpty()) return {};
+    if (size.isEmpty() || geometry.displayPixels.isEmpty()
+        || int64_t(size.width()) * size.height() > std::numeric_limits<int>::max() / 4) return {};
     QImage output(size, QImage::Format_ARGB32_Premultiplied);
     if (output.isNull()) return {};
     output.fill(background);
     if (!geometry.visiblePixels.isEmpty()) {
         QPainter painter(&output);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, transformation == Qt::SmoothTransformation);
         painter.setTransform(geometry.imageToOutput(size));
         painter.setClipRect(geometry.visiblePixels);
         painter.drawImage(geometry.visiblePixels, source, geometry.visiblePixels);

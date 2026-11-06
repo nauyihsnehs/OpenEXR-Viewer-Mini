@@ -41,31 +41,36 @@ class QEvent;
 class QDoubleSpinBox;
 class QPushButton;
 class QSlider;
+class GraphicsView;
+class YFramebufferModel;
 
 namespace Ui
 {
-    class RGBFramebufferWidget;
+    class FramebufferWidget;
 }
 
 class CropIndicator;
 class NonFiniteIndicator;
 class ScalarMappingControls;
 
-class RGBFramebufferWidget: public QWidget
+class FramebufferWidget: public QWidget
 {
     Q_OBJECT
 
   public:
-    explicit RGBFramebufferWidget(QWidget* parent = nullptr);
-    ~RGBFramebufferWidget();
+    enum Kind { Color, Scalar };
+    explicit FramebufferWidget(Kind kind, QWidget* parent = nullptr);
+    ~FramebufferWidget();
 
-    void                    setModel(RGBFramebufferModel* model);
-    void adoptPreparedModel(RGBFramebufferModel* model, const PreviewState& state);
+    void                    setModel(FramebufferModel* model);
+    void adoptPreparedModel(FramebufferModel* model, const PreviewState& state);
     const FramebufferModel* framebufferModel() const { return m_model; }
     void         setPreviewMode(RGBFramebufferModel::PreviewMode mode);
     PreviewState previewState() const;
     void         restorePreviewState(const PreviewState& state);
     QString currentParameterText() const;
+    GraphicsView* graphicsView() const;
+    bool isScalar() const { return m_kind == Scalar; }
 
   public slots:
     void resetCurrentMode();
@@ -81,34 +86,19 @@ class RGBFramebufferWidget: public QWidget
     bool eventFilter(QObject* watched, QEvent* event) override;
 
   private slots:
-    void onQueryPixelInfo(int x, int y);
-
     void on_sbExposure_valueChanged(double arg1);
 
     void on_slExposure_valueChanged(int value);
     void on_exposureButton_clicked();
     void on_cbToneMappingMethod_currentIndexChanged(int index);
-    void on_sbToneParam0_valueChanged(double value);
-    void on_slToneParam0_valueChanged(int value);
-    void on_toneParamButton0_clicked();
-    void on_sbToneParam1_valueChanged(double value);
-    void on_slToneParam1_valueChanged(int value);
     void on_toneClampRangeSlider_rangeChanged(double min, double max);
-    void on_toneParamButton1_clicked();
-    void on_sbToneParam2_valueChanged(double value);
-    void on_slToneParam2_valueChanged(int value);
-    void on_toneParamButton2_clicked();
-    void on_sbToneParam3_valueChanged(double value);
-    void on_slToneParam3_valueChanged(int value);
-    void on_toneParamButton3_clicked();
 
-    void onOpenFileOnDropEvent(const QString& filename);
     void updateZoomLevelText(double zoom);
     void updateFramebufferSummary();
     void on_zoomButton_clicked();
 
   private:
-    void bindModel(RGBFramebufferModel* model, bool initialize);
+    void bindModel(FramebufferModel* model, bool initialize);
     void syncScalarMappingToModel();
     struct ToneParamControls {
         QWidget*        container;
@@ -139,8 +129,11 @@ class RGBFramebufferWidget: public QWidget
     QDoubleSpinBox*     toneParamSpinBox(int index) const;
     RGBFramebufferModel::ToneMappingMethod currentToneMappingMethod() const;
 
-    Ui::RGBFramebufferWidget*        ui;
-    RGBFramebufferModel*             m_model;
+    Ui::FramebufferWidget*        ui;
+    const Kind                      m_kind;
+    FramebufferModel*                m_model = nullptr;
+    RGBFramebufferModel*             m_rgb = nullptr;
+    YFramebufferModel*               m_scalar = nullptr;
     ScalarMappingControls*           m_mappingControls;
     CropIndicator*                   m_cropIndicator;
     NonFiniteIndicator*              m_nonFiniteIndicator;

@@ -33,6 +33,9 @@ namespace PreviewImage
     Snapshot capture(const FramebufferModel& model);
     QImage render(const Snapshot& snapshot, int maxWidth = 0,
                   const QColor& background = Qt::transparent);
+    QImage render(const Snapshot& snapshot, const QSize& size,
+                  Qt::TransformationMode transformation = Qt::SmoothTransformation,
+                  const QColor& background = Qt::transparent);
 
     // Allocate only the final output size. Null means unavailable or too large.
     QImage render(const FramebufferModel& model, int maxWidth = 0,

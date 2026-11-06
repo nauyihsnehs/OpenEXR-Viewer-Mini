@@ -68,6 +68,7 @@ class QMoveEvent;
 class QShowEvent;
 class HdrRenderer;
 class MinimalImageWidget;
+class FramebufferWidget;
 class MaskingControls;
 class QActionGroup;
 class QMenu;
@@ -84,7 +85,6 @@ class MainWindow: public QMainWindow
     ~MainWindow();
 
   public slots:
-    void open(std::istream& stream);
     void open(const QString& filename);
 
   private slots:
@@ -218,7 +218,7 @@ class MainWindow: public QMainWindow
     QPointer<MaskingControls> m_maskControls;
     MinimalImageWidget* m_minimalPage = nullptr;
     QPointer<GraphicsView> m_completeView;
-    QPointer<QWidget> m_minimalPreview;
+    QPointer<FramebufferWidget> m_minimalPreview;
     QPointer<const FramebufferModel> m_minimalModel;
     GraphicsView::ViewState m_completeViewState;
     QByteArray m_completeGeometry;
