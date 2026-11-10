@@ -106,7 +106,7 @@ means anomalies exist. Marker settings are per preview and start off.
 NaN is magenta, +Inf cyan and −Inf yellow, in that priority order. Isolated values
 use circles; connected areas use outlines. Outlines can enclose normal values;
 check the readout. Markers remain visible when zoomed out and appear in copies
-and Preview exports. Raw EXR and projection-conversion EXR omit them. Finite
+and Current View exports. Raw EXR and projection-conversion EXR omit them. Finite
 negatives and values above one are not anomalies.
 
 ## Crop
@@ -222,49 +222,133 @@ is height/width and is inverted for display. Source EXR export creates one RGB P
 
 ## Export and copy
 
-Choose **File > Export**. Select target, format and options, then save. Session
-choices are remembered. Preview, Exposure Bracket and flat Active Source EXR/HDR
-offer Original, 2048w, 1024w, 512w and Custom sizes. Width presets only shrink and
-keep the aspect ratio. Custom accepts exact pixel width and height, including
-enlargement. Lock aspect ratio is on by default; changing either dimension updates
-the other. Unlock it to stretch the image. Relocking keeps the custom width and
-restores the source ratio. With aspect locked, switching target/format or receiving
-updated source dimensions does the same. The dialog shows base and output
-dimensions. Size mode, custom dimensions,
-aspect lock and resampling are remembered within the session.
+Choose **File > Export** and select **Content → Processing → Format**. Content
+and Format use segmented buttons; Processing uses mutually exclusive radio buttons:
+
+| Content | Processing | Formats |
+|---|---|---|
+| **Current View** | — | PNG, JPEG |
+| **Active Layer** | **None** | EXR, HDR |
+| **Active Layer** | **Projection** | PNG, JPEG, EXR, HDR |
+| **Active Layer** | **Exposure Bracket** | PNG, JPEG |
+| **All Layers** | — | EXR |
+
+Current View saves the display canvas, including committed rotation and display
+effects. Active Layer means the selected source layer or channel group, before
+display transforms; its processing starts from source data. All Layers means all
+source layers and Parts at the selected resolution level. Projection and Exposure
+Bracket are separate processing choices and cannot be combined.
+
+The export dialog has no dropdowns. Content, format, size presets, projection type
+and bracket count use segmented buttons; only formats supported by the selected
+content/processing combination are shown. Processing, interpolation, JPEG
+background and EXR options use radio buttons. Compression offers two rows of three
+choices. **Lock aspect ratio**, **Preserve basic metadata** and numeric processing
+options are checkboxes. The
+metadata checkbox selects Basic when checked and None when unchecked.
+
+The common controls contain processing parameters, dimensions, JPEG quality and
+background, and the destination path. Expand **Advanced** for resampling, EXR
+compression/pixel type, channel scope, metadata, multipart and numeric processing options. Only relevant
+controls are shown. Segmented choices stay in one full-width row; radio choices
+wrap when space is limited. Tab moves between groups and fields, arrow keys move
+between enabled choices, and Space selects the focused choice. Enter on a choice
+selects it without triggering Export. Clicking the selected choice keeps it selected.
+
+The summary reports dimensions, file count, value encoding and whether crop and
+mask are applied; hover for ignored crop/mask details and bracket filenames. Each
+Part retains its own dimensions for All Layers. Parameters scroll while the summary,
+status and Export/Cancel buttons remain visible.
+
+Unavailable content/processing choices are disabled with an explanation. A selected
+choice is retained while waiting for a full-quality preview or when the source
+becomes unavailable; Export stays disabled until that choice is valid.
+
+The initial choice is Current View with PNG and Original size. Each content/processing
+combination remembers its own format and encoding parameters for the session. Direct
+Active Layer and All Layers initially use EXR; Projection and Exposure Bracket use
+PNG. Brackets initially contain 5 images, 2 EV apart, centered on 0 EV. Projection
+orientation starts from the committed view each time the dialog opens. Switching
+processing within the dialog retains edited projection parameters, and preview
+completion does not overwrite edits. Projection dimensions are remembered separately;
+a changed initial projection layout uses its default dimensions. Advanced starts
+collapsed and remembers its expanded state for the session. No export settings are
+written to disk.
+
+Current View, Exposure Bracket and flat Active Layer exports offer Original, 2048w,
+1024w, 512w and Custom sizes. Width presets only shrink and keep the aspect ratio.
+Custom accepts exact pixel width and height, including enlargement. Lock aspect
+ratio is on by default; changing either dimension updates the other. Unlock it to
+stretch the image. Relocking keeps the custom width and restores the source ratio.
+With aspect locked, switching content/processing/format or receiving updated source
+dimensions does the same. The dialog shows base and output dimensions. Ordinary
+exports share the session's size mode, custom dimensions and aspect lock.
 
 Smooth is the default resampling method: Qt smooth scaling for PNG/JPEG, bilinear
 interpolation of floating-point values for EXR/HDR. Nearest neighbor selects source
-samples and is useful for depth, IDs and other numeric channels. EXR resizing does
-not remove NaN/Inf; positive-weight samples can propagate them with Smooth. Source
+samples and is useful for depth, IDs and other numeric channels. Resizing itself does
+not remove NaN/Inf; positive-weight samples can propagate them with Smooth. Optional
+numeric repair runs on the resulting output samples, after resizing or projection. Source
 EXR/HDR resizing never passes through an 8-bit preview. Brackets resize after the
 existing exposure/color conversion, using the same size for every output.
-Layered Source and Deep Active Source keep their original size; a Deep Preview can
+All Layers and Deep Active Layer keep their original size; a Deep Current View can
 be resized. Projection retains its separate size controls and projection constraints.
 
 JPEG offers quality and Black/White background. Export uses the committed source;
 pending work does not substitute an unfinished image.
 
-| Target | Content | Native crop | Mask |
+| Content / processing | Output | Native crop | Mask |
 |---|---|---|---|
-| Clipboard / Preview PNG/JPEG | Display canvas, pixel aspect, current projection/depth, enabled markers; HDR becomes SDR | Yes in native view | Yes; JPEG composites background |
-| Active Source EXR | Active channels and selected level; source values before display transforms | Yes | Flat sources only |
-| Layered Source EXR | Source Parts/channels at selected level; Preserve multipart keeps names/order/windows | No | No |
-| Active Source HDR | Display-linear RGB/current Deep composite before exposure/tone mapping; black gaps | Yes | No |
-| Exposure Bracket | 3/5/7/9 PNG/JPEG files around a center EV and step | No | No |
-| Projection | Independent projection, size and orientation; PNG/JPEG display colors or EXR/HDR linear values | No | No |
+| Clipboard / Current View PNG/JPEG | Display canvas, pixel aspect, current projection/depth, enabled markers; HDR becomes SDR | Yes in native view | Yes; JPEG composites background |
+| Active Layer / None / EXR | Active channels and selected level; source values before display transforms | Yes | Flat sources only |
+| All Layers / EXR | Source Parts/channels at selected level; Preserve multipart keeps names/order/windows | No | No |
+| Active Layer / None / HDR | Display-linear RGB/current Deep composite before exposure/tone mapping; black gaps | Yes | No |
+| Active Layer / Exposure Bracket | 3/5/7/9 PNG/JPEG files around a center EV and step | No | No |
+| Active Layer / Projection | Independent projection, size and orientation; PNG/JPEG display colors or EXR/HDR linear values | No | No |
 
 Flat EXR is Scanline HALF/FLOAT with None/RLE/ZIP/PIZ/DWAA/DWAB. Use FLOAT+ZIP for
 value comparisons; HALF/lossy compression can change values. Tile layout and the
 complete pyramid are not preserved. RGBE cannot preserve arbitrary channels,
-alpha, negatives or nonfinite values. Anaglyph permits Preview and Layered Source;
-select a source eye for Active Source/HDR/brackets.
+alpha, negatives or nonfinite values. Anaglyph permits Current View and All Layers;
+select a source eye for Active Layer/HDR/brackets.
+
+**Numeric processing** in Advanced offers three independent options, initially off:
+
+- **Clamp to HALF range (±65504)** appears for flat EXR with Half selected. It limits
+  finite values in every output HALF channel, including alpha and numeric channels.
+  Small-value rounding/underflow stays unchanged; this option does not repair NaN/Inf.
+- **Clamp negative colors to zero** appears for flat EXR and affects finite negative
+  color values only. NaN and either sign of infinity remain unchanged unless repaired.
+- **Repair NaN/Inf colors (3×3)** replaces each nonfinite color sample with the mean
+  of its finite neighbors, excluding the center. No finite neighbors means zero.
+  Only the original, unrepaired samples contribute, so results do not depend on
+  traversal order. Boundaries use available neighbors without wrapping environment seams.
+
+EXR color processing recognizes R/G/B/Y/RY/BY, including layer prefixes. Alpha,
+depth and complete same-prefix XYZ vector groups are excluded; the full original
+Part channel list is used even when only Y is selected. The neighborhood is the
+final output channel's sample grid, including its retained subsampling. Channels
+and Parts are processed independently. Missing areas and sphere coverage gaps stay black.
+
+Processing order is existing crop/mask/resize/projection, then nonfinite repair,
+negative clamping, HALF range clamping and encoding. Smooth interpolation can
+enlarge invalid regions before repair. These options affect export buffers only,
+not the source or preview. With all options off, existing export behavior is retained.
+
+HDR offers repair on the final linear RGB channels, including a Deep composite.
+Its encoder always maps negative values to zero; nonfinite values also become zero
+when repair is off. HALF and optional negative clamping are not HDR controls.
+Native Deep EXR samples and types are never processed. In mixed multipart exports,
+pixel type, compression and numeric processing apply only to flat Parts; Deep keeps
+its existing native encoding. Settings are remembered per content/processing
+combination for the session, including choices temporarily hidden by another format
+or pixel type. PNG/JPEG and Exposure Bracket do not use these options.
 
 At Original size, Active EXR uses the crop as Display Window and its source overlap
 as Data Window; no source overlap is an error. Crops retain absolute coordinates. Misaligned sampled
 channels expand to 1×1; aligned/unmodified source sampling is retained. Partial
 environment crops omit `envmap`. Native crop is captured even when exporting from
-a projected view. Layered Source keeps full windows.
+a projected view. All Layers keeps full windows.
 
 Resized Active EXR dimensions describe the Display Window or applied crop, without
 baking in pixel aspect. The output Display Window starts at (0,0); the Data Window
@@ -274,14 +358,14 @@ use 1×1 sampling, after existing channel selection and masking. Pixel aspect,
 chromaticities and view metadata still follow Basic/None; resized outputs omit
 `envmap`. Use Projection when converting environment maps. Original keeps existing
 coordinates and sampling. Active HDR dimensions describe the crop, or the Data
-Window when no crop is applied, with missing pixels black. Preview dimensions
+Window when no crop is applied, with missing pixels black. Current View dimensions
 include display pixel aspect; Exposure Bracket dimensions use the source data size.
 
 Masked flat Active EXR multiplies color and alpha, adding same-layer A when needed;
 fully hidden colors become zero even for NaN/Inf. Custom non-color channels stay
 unchanged. Affected sampled color/alpha expands to 1×1; combined YC becomes
 source-gamut RGB(A). Individual RY/BY retains values and receives alpha.
-Masked Deep Active EXR is blocked: Clear masking or export Preview.
+Masked Deep Active EXR is blocked: Clear masking or export Current View.
 
 **RGB/YC** includes RGB/Y/RY/BY/A and skips noncolor Parts; empty selections fail.
 **Basic** retains supported chromaticities, pixel aspect, view and environment
@@ -291,10 +375,10 @@ is rejected; ordinary flattened Parts need matching geometry/aspect and, with Ba
 chromaticities. Depth Range never filters native Deep exports.
 
 Projection export starts with the committed view orientation and allows independent
-Yaw adjustment for every projection. Copy and Preview include the displayed
-rotation; Active Source, Layered Source and Exposure Bracket still use source data.
-To save a rotated linear environment, choose Projection with EXR or HDR. Projection
-does not apply the preview mask or native crop.
+Yaw adjustment for every projection. Copy and Current View include the displayed
+rotation; direct Active Layer, All Layers and Exposure Bracket still use source data.
+To save a rotated linear environment, choose Active Layer → Projection with EXR or
+HDR. Projection does not apply the preview mask or native crop.
 
 Projection export defaults to cube face N, or `max(1, round(LatLong width/4))`:
 LatLong 4N×2N, Cube N×6N, perspective/sphere 2N×2N. Perspective size/FOV is independent;
@@ -304,7 +388,7 @@ adds coverage alpha if needed (`coverage.A` for scalar A). Only LatLong/Cube wri
 `envmap` in EXR. HDR writes the projected floating-point RGB before exposure/tone
 mapping, discards alpha and makes sphere coverage gaps black. Single R/G/B channels
 retain their color component; other scalar channels become grayscale RGB, matching
-Active Source HDR. Existing RGBE limits on negative/nonfinite values still apply;
+Active Layer HDR. Existing RGBE limits on negative/nonfinite values still apply;
 HDR carries no `envmap` tag. Export options do not alter the current view.
 
 Existing files offer Overwrite, Auto Rename or Cancel. Single outputs use temporary

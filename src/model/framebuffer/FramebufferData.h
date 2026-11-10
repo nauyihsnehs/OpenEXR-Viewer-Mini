@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cmath>
 #include <memory>
+#include <string>
 #include <vector>
 
 // Published once by a decoder, then shared read-only by previews and exports.
@@ -45,6 +46,8 @@ struct FramebufferData {
     bool               hasRawChromaticities = false;
     Imf::Chromaticities rawChromaticities;
     ViewMetadata       rawViews;
+    // Full Part channel list, including channels outside the current selection.
+    std::vector<std::string> sourceChannelNames;
     // Only derived stereo previews carry these immutable, independently decoded sources.
     std::array<std::shared_ptr<const FramebufferData>, 2> stereo;
     std::array<std::array<std::string, 4>, 2> stereoChannels;

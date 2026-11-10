@@ -59,6 +59,7 @@ namespace
         int                ySampling;
         int                width;
         int                height;
+        bool               color = false;
         std::vector<float> pixels;
     };
 
@@ -238,7 +239,7 @@ namespace
     QStringList plannedPaths(const ImageSave::Options& options)
     {
         const QString path = normalizedPath(options.path, options.format);
-        if (options.target != ImageSave::TargetHdrBracketedImages) return {path};
+        if (options.processing != ImageSave::ExposureBracket) return {path};
         const QFileInfo info(path);
         QStringList paths;
         for (double ev : bracketExposureValues(options)) {
@@ -275,7 +276,8 @@ namespace
     QByteArray writerFormat(ImageSave::Format format)
     {
         if (format == ImageSave::FormatJpeg) return "jpg";
-        return "png";
+        if (format == ImageSave::FormatPng) return "png";
+        return {};
     }
 
     ImageSave::Result writeImage(const QImage& image, const ImageSave::Options& options,
@@ -326,6 +328,64 @@ namespace
 
         return leaf == "R" || leaf == "G" || leaf == "B" || leaf == "A"
                || leaf == "Y" || leaf == "RY" || leaf == "BY";
+    }
+
+    bool colorValueChannel(const std::string& name, const std::vector<std::string>& sourceNames)
+    {
+        const auto dot = name.find_last_of('.');
+        const auto prefix = dot == std::string::npos ? std::string() : name.substr(0, dot + 1);
+        const auto leaf = name.substr(prefix.size());
+        if (leaf == "R" || leaf == "G" || leaf == "B" || leaf == "RY" || leaf == "BY") return true;
+        if (leaf != "Y") return false;
+        // A selected Y can belong to a vector whose X/Z were not selected.
+        return std::find(sourceNames.begin(), sourceNames.end(), prefix + "X") == sourceNames.end()
+          || std::find(sourceNames.begin(), sourceNames.end(), prefix + "Z") == sourceNames.end();
+    }
+
+    size_t checkedSampleCount(int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            throw std::runtime_error("Invalid dimensions for export pixel processing.");
+        const uint64_t count = uint64_t(width) * uint64_t(height);
+        if (count > std::numeric_limits<size_t>::max() / sizeof(float)
+            || count > std::vector<float>().max_size())
+            throw std::runtime_error("The export pixel processing buffer is too large.");
+        return size_t(count);
+    }
+
+    template<class Sample>
+    float repairSample(float value, int x, int y, int width, int height, const Sample& sample)
+    {
+        if (std::isfinite(value)) return value;
+        double sum = 0.;
+        int count = 0;
+        for (int ny = std::max(0, y - 1); ny <= std::min(height - 1, y + 1); ++ny) {
+            for (int nx = std::max(0, x - 1); nx <= std::min(width - 1, x + 1); ++nx) {
+                if (nx == x && ny == y) continue;
+                const float neighbor = sample(nx, ny);
+                if (std::isfinite(neighbor)) { sum += neighbor; ++count; }
+            }
+        }
+        return count ? float(sum / count) : 0.f;
+    }
+
+    std::vector<float> processedColorPixels(const ChannelData& channel, const ImageSave::Options& options)
+    {
+        const size_t count = checkedSampleCount(channel.width, channel.height);
+        if (channel.pixels.size() != count)
+            throw std::runtime_error("The EXR channel buffer is incomplete.");
+        std::vector<float> pixels(count);
+        const auto sample = [&](int x, int y) { return channel.pixels[size_t(y) * channel.width + x]; };
+        for (int y = 0; y < channel.height; ++y) {
+            for (int x = 0; x < channel.width; ++x) {
+                float value = sample(x, y);
+                if (options.repairNonFiniteColors)
+                    value = repairSample(value, x, y, channel.width, channel.height, sample);
+                if (options.clampNegativeColors && std::isfinite(value) && value < 0.f) value = 0.f;
+                pixels[size_t(y) * channel.width + x] = value;
+            }
+        }
+        return pixels;
     }
 
     std::vector<int> selectedChannelIndexes(
@@ -415,7 +475,7 @@ namespace
             // only existing source pixels, leaving missing areas transparent.
             const QRect data = crop.intersected(model->getDataWindow()).intersected(model->getDisplayWindow());
             if (data.isEmpty())
-                throw std::runtime_error("The crop contains no active source pixels to export. Use Preview for an empty transparent crop.");
+                throw std::runtime_error("The crop contains no active source pixels to export. Use Current View for an empty transparent crop.");
             part.width = data.width(); part.height = data.height();
             part.dataWindow = boxFromRect(data, part.width, part.height);
             part.displayWindow = boxFromRect(crop, crop.width(), crop.height());
@@ -462,6 +522,8 @@ namespace
                 channel.name = prefix + std::string(1, "RGB"[components[srcIndex]]);
             }
             channel.sourceName = channel.name;
+            channel.color = (chroma && components[srcIndex] < 3)
+              || colorValueChannel(names[srcIndex], model->sourceChannelNames());
             channel.xSampling = sampling[srcIndex].x();
             channel.ySampling = sampling[srcIndex].y();
             const auto leaf = leafName(channel.name);
@@ -556,6 +618,9 @@ namespace
         }
 
         const Imf::ChannelList& channels     = header.channels();
+        std::vector<std::string> sourceNames;
+        for (auto channel = channels.begin(); channel != channels.end(); ++channel)
+            sourceNames.push_back(channel.name());
         if (header.type() == Imf::DEEPSCANLINE) {
             part.deep = readDeepSamples(image->sharedEXR(), partIndex, std::make_shared<std::atomic_bool>(false));
             std::vector<std::string> names;
@@ -587,6 +652,7 @@ namespace
             ChannelData channel;
             channel.name       = it.name();
             channel.sourceName = channel.name;
+            channel.color = colorValueChannel(channel.sourceName, sourceNames);
             if (prefixNames) {
                 const QString prefix = QString("part_%1_%2")
                                          .arg(partIndex)
@@ -684,7 +750,7 @@ namespace
     }
 
     // OutputFile requires the slice type to match the header channel type.
-    // Own converted HALF samples until writing finishes; FLOAT uses source data.
+    // Own processed FLOAT and converted HALF samples until writing finishes.
     class ExrFrameBuffer {
       public:
         ExrFrameBuffer(const PartData& part, const ImageSave::Options& options)
@@ -692,13 +758,24 @@ namespace
             const Imf::PixelType type = exrPixelType(options.pixelType);
             const size_t stride = type == Imf::HALF ? sizeof(half) : sizeof(float);
             if (type == Imf::HALF) halves.resize(part.channels.size());
+            if (options.clampNegativeColors || options.repairNonFiniteColors)
+                processed.resize(part.channels.size());
             for (size_t c = 0; c < part.channels.size(); ++c) {
                 const ChannelData& channel = part.channels[c];
-                void* pixels = const_cast<float*>(channel.pixels.data());
+                const auto* values = &channel.pixels;
+                if (channel.color && !processed.empty()) {
+                    processed[c] = processedColorPixels(channel, options);
+                    values = &processed[c];
+                }
+                void* pixels = const_cast<float*>(values->data());
                 if (type == Imf::HALF) {
-                    halves[c].resize(channel.pixels.size());
-                    std::transform(channel.pixels.begin(), channel.pixels.end(), halves[c].begin(),
-                                   [](float value) { return half(value); });
+                    halves[c].resize(values->size());
+                    std::transform(values->begin(), values->end(), halves[c].begin(),
+                      [&](float value) {
+                          if (options.clampHalfRange && std::isfinite(value))
+                              value = std::max(-65504.f, std::min(65504.f, value));
+                          return half(value);
+                      });
                     pixels = halves[c].data();
                 }
                 buffer.insert(channel.name.c_str(), Imf::Slice::Make(type, pixels,
@@ -710,6 +787,7 @@ namespace
         ExrFrameBuffer& operator=(const ExrFrameBuffer&) = delete;
         Imf::FrameBuffer buffer;
       private:
+        std::vector<std::vector<float>> processed;
         std::vector<std::vector<half>> halves;
     };
 
@@ -769,6 +847,8 @@ namespace
                 file.writePixels(part.height);
             }
             stream.commit(); // All OpenEXR objects have finished updating chunk offsets.
+        } catch (const std::bad_alloc&) {
+            return result(ImageSave::StatusFailed, QObject::tr("Unable to allocate the EXR export buffers."));
         } catch (const std::exception& e) {
             return result(
               ImageSave::StatusFailed,
@@ -820,6 +900,8 @@ namespace
                 }
             }
             stream.commit();
+        } catch (const std::bad_alloc&) {
+            return result(ImageSave::StatusFailed, QObject::tr("Unable to allocate the EXR export buffers."));
         } catch (const std::exception& e) {
             return result(
               ImageSave::StatusFailed,
@@ -913,8 +995,9 @@ namespace
     }
 
     template<class Sample>
-    ImageSave::Result writeHdrPixels(const QString& path, QSize size, const Sample& sample)
+    ImageSave::Result writeHdrPixels(const ImageSave::Options& options, QSize size, const Sample& sample)
     {
+        const QString& path = options.path;
         const int width = size.width(), height = size.height();
         if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4)
             return result(ImageSave::StatusFailed, QObject::tr("The selected HDR output window is too large or empty."));
@@ -931,9 +1014,17 @@ namespace
         QByteArray line;
         line.resize(4 * width);
         for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x)
-                rgbe(saneHdrValue(sample(x, y, 0)), saneHdrValue(sample(x, y, 1)),
-                     saneHdrValue(sample(x, y, 2)), line.data() + 4 * x);
+            for (int x = 0; x < width; ++x) {
+                std::array<float, 3> rgb;
+                for (int c = 0; c < 3; ++c) {
+                    float value = sample(x, y, c);
+                    if (options.repairNonFiniteColors)
+                        value = repairSample(value, x, y, width, height,
+                          [&](int nx, int ny) { return sample(nx, ny, c); });
+                    rgb[c] = saneHdrValue(value);
+                }
+                rgbe(rgb[0], rgb[1], rgb[2], line.data() + 4 * x);
+            }
             if (file.write(line) != line.size())
                 return result(ImageSave::StatusFailed, file.errorString());
         }
@@ -983,7 +1074,7 @@ namespace
         };
         const double sx = double(outputWindow.width()) / width;
         const double sy = double(outputWindow.height()) / height;
-        return writeHdrPixels(options.path, size, [&](int x, int y, int c) {
+        return writeHdrPixels(options, size, [&](int x, int y, int c) {
             return resized ? resample((x + .5) * sx - .5, (y + .5) * sy - .5,
               outputWindow.width(), outputWindow.height(), options.resampling,
               [&](int px, int py) { return sample(px, py, rgb[c]); }) : sample(x, y, rgb[c]);
@@ -1034,7 +1125,7 @@ namespace
           && options.format != ImageSave::FormatJpeg) {
             return result(
               ImageSave::StatusFailed,
-              QObject::tr("HDR Bracketed Images only supports PNG and JPEG."));
+              QObject::tr("Exposure Bracket only supports PNG and JPEG."));
         }
 
         const std::vector<std::string> names  = model->rawChannelNames();
@@ -1134,6 +1225,8 @@ namespace
 
         if (options.format == ImageSave::FormatHdr)
             return writeHdr(model, options, crop);
+        if (options.format != ImageSave::FormatExr)
+            return result(ImageSave::StatusFailed, QObject::tr("Direct Active Layer export requires EXR or HDR."));
 
         const bool resized = options.outputSize != QSize();
         auto part = activePart(model, options.channelScope, crop, mask, resized);
@@ -1174,7 +1267,7 @@ namespace
         if (options.format != ImageSave::FormatExr) {
             return result(
               ImageSave::StatusFailed,
-              QObject::tr("Layered Original only supports EXR."));
+              QObject::tr("All Layers only supports EXR."));
         }
 
         std::vector<PartData> parts;
@@ -1217,7 +1310,7 @@ namespace
                 else if (leaf == "G") rgb = {{-1, 0, -1}};
                 else if (leaf == "B") rgb = {{-1, -1, 0}};
             }
-            return writeHdrPixels(options.path, size, [&](int x, int y, int c) {
+            return writeHdrPixels(options, size, [&](int x, int y, int c) {
                 const size_t p = size_t(y) * size.width() + x;
                 return projected->covers(p) ? rgbSample(projected->pixels, p * snapshot.stride, rgb[c]) : 0.f;
             });
@@ -1242,6 +1335,8 @@ namespace
             for (size_t c = 0; c < names.size(); ++c) {
                 ChannelData channel;
                 channel.name = channel.sourceName = names[c];
+                channel.color = color ? c < 3 : (c == 0
+                  && colorValueChannel(names[c], snapshot.source->sourceChannelNames));
                 channel.xSampling = channel.ySampling = 1;
                 channel.width = part.width; channel.height = part.height;
                 channel.pixels.resize(count);
@@ -1280,77 +1375,29 @@ namespace
     ImageSave::Result saveResolved(
       const ImageSave::Source& source, const ImageSave::Options& options)
     {
-        if (options.target == ImageSave::TargetProjectionConversion) {
-            try { return saveProjection(source, options); }
-            catch (const std::exception& error) { return result(ImageSave::StatusFailed, QString::fromUtf8(error.what())); }
-        }
-        if (options.target == ImageSave::TargetPreview) {
-            if (!source.activeModel) {
-                return result(
-                  ImageSave::StatusFailed,
-                  QObject::tr("No active image."));
-            }
+        if (options.content == ImageSave::CurrentView)
             return savePreview(source.activeModel, options, source.preview.get());
-        }
-
-        if (options.target == ImageSave::TargetLayeredOriginal) {
-            if (!source.sourceImage) {
-                return result(
-                  ImageSave::StatusFailed,
-                  QObject::tr("No source image."));
-            }
+        if (options.content == ImageSave::AllLayers)
             return saveLayeredOriginal(source.sourceImage, options, source.resolutionLevel);
-        }
-
-        if (options.target == ImageSave::TargetHdrBracketedImages) {
-            if (!source.activeModel) {
-                return result(
-                  ImageSave::StatusFailed,
-                  QObject::tr("No active framebuffer."));
+        if (options.content == ImageSave::ActiveLayer) {
+            switch (options.processing) {
+            case ImageSave::Projection:
+                return saveProjection(source, options);
+            case ImageSave::ExposureBracket:
+                return saveBracketedImages(source.activeModel, options);
+            case ImageSave::NoProcessing: {
+                const auto mask = source.mask ? source.mask : source.activeModel->maskState().mode != MaskState::Off
+                  ? source.activeModel->maskSnapshot() : nullptr;
+                return saveActiveOriginal(source.activeModel, options, source.activeCrop, mask.get());
             }
-            return saveBracketedImages(source.activeModel, options);
+            }
         }
-
-        if (!source.activeModel) {
-            return result(
-              ImageSave::StatusFailed,
-              QObject::tr("No active framebuffer."));
-        }
-
-        const auto mask = source.mask ? source.mask : source.activeModel->maskState().mode != MaskState::Off
-          ? source.activeModel->maskSnapshot() : nullptr;
-        return saveActiveOriginal(source.activeModel, options, source.activeCrop, mask.get());
+        return result(ImageSave::StatusFailed, QObject::tr("Unsupported content and processing combination."));
     }
 }   // namespace
 
 namespace ImageSave
 {
-    bool validOutputSize(const QSize& size)
-    {
-        return size.width() > 0 && size.height() > 0
-          && int64_t(size.width()) * size.height() <= std::numeric_limits<int>::max() / 4;
-    }
-
-    QSize baseSize(const Source& source, Target target, Format format)
-    {
-        const auto* model = source.activeModel;
-        if (!model) return {};
-        if (target == TargetPreview) {
-            const auto geometry = source.preview ? source.preview->geometry : PreviewImage::Geometry(*model);
-            const auto scene = geometry.sceneWindow();
-            const double width = std::round(scene.width()), height = std::round(scene.height());
-            if (scene.isEmpty() || !std::isfinite(width) || !std::isfinite(height)
-                || width > std::numeric_limits<int>::max() || height > std::numeric_limits<int>::max()) return {};
-            return QSize(int(std::max(1., width)), int(std::max(1., height)));
-        }
-        if (target == TargetActiveOriginal) {
-            if (!source.activeCrop.isEmpty()) return source.activeCrop.size();
-            return format == FormatExr ? model->getDisplayWindow().size() : model->getDataWindow().size();
-        }
-        if (target == TargetHdrBracketedImages) return QSize(model->width(), model->height());
-        return {};
-    }
-
     QString extension(Format format)
     {
         switch (format) {
@@ -1361,9 +1408,9 @@ namespace ImageSave
             case FormatHdr:
                 return "hdr";
             case FormatPng:
-            default:
                 return "png";
         }
+        return {};
     }
 
     QString filter(Format format)
@@ -1376,9 +1423,9 @@ namespace ImageSave
             case FormatHdr:
                 return QObject::tr("Radiance HDR Image (*.hdr)");
             case FormatPng:
-            default:
                 return QObject::tr("PNG Image (*.png)");
         }
+        return {};
     }
 
     QStringList outputPaths(const Source&, const Options& options)
@@ -1388,38 +1435,8 @@ namespace ImageSave
 
     Result save(const Source& source, const Options& options) try
     {
-        if (options.outputSize != QSize()) {
-            if (!validOutputSize(options.outputSize))
-                return result(StatusFailed, QObject::tr("Invalid or excessive output dimensions. Choose a smaller size."));
-            const bool supported = options.target == TargetPreview || options.target == TargetHdrBracketedImages
-              || (options.target == TargetActiveOriginal && source.activeModel && !source.activeModel->hasDeepSamples());
-            if (!supported)
-                return result(StatusFailed, QObject::tr("Resizing is unavailable for this export target. Use Original size."));
-        }
-        if (options.resampling != Smooth && options.resampling != Nearest)
-            return result(StatusFailed, QObject::tr("Unknown resampling method."));
-        const bool maskedTarget = options.target == TargetPreview
-          || (options.target == TargetActiveOriginal && options.format == FormatExr);
-        const auto mask = source.mask ? source.mask
-          : source.activeModel ? source.activeModel->maskSnapshot() : nullptr;
-        const bool masking = source.mask ? source.mask->state.mode != MaskState::Off
-          : source.activeModel && source.activeModel->maskState().mode != MaskState::Off;
-        if (maskedTarget && masking) {
-            if (options.target == TargetActiveOriginal && source.activeModel && source.activeModel->hasDeepSamples())
-                return result(StatusFailed, QObject::tr("Masked Deep EXR export is unsupported. Turn masking off to save original samples."));
-            if (!source.mask && source.activeModel && !source.activeModel->isFullPreviewReady())
-                return result(StatusFailed, QObject::tr("Wait for the masked preview to finish rendering."));
-            if (mask && !mask->error.isEmpty()) return result(StatusFailed, mask->error);
-            if (!mask || !mask->opacity || (source.activeModel
-                && (mask->opacity->window != source.activeModel->getDataWindow()
-                    || mask->opacity->values.size() != size_t(source.activeModel->width()) * source.activeModel->height())))
-                return result(StatusFailed, QObject::tr("The mask snapshot is not ready for this source."));
-        }
-        if (source.activeModel && source.activeModel->isDerivedPreview()
-            && (options.format == FormatHdr
-                || (options.target != TargetPreview && options.target != TargetLayeredOriginal)))
-            return result(StatusFailed, QObject::tr(
-              "Anaglyph is a derived preview. Select a left/right source layer for active original, HDR or bracketed export."));
+        const QString error = validate(source, options);
+        if (!error.isEmpty()) return result(StatusFailed, error);
         if (options.conflict == ConflictCancel) {
             return result(StatusCancelled, QObject::tr("Save cancelled."));
         }

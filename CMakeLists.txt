@@ -98,6 +98,7 @@ set(PROJECT_SOURCES
     src/view/GraphicsView.h
 
     src/io/ImageSave.cpp
+    src/io/ImageSavePolicy.cpp
     src/io/ImageSave.h
 
     src/view/SaveImageDialog.cpp

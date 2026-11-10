@@ -154,6 +154,8 @@ DecodeResult FramebufferLoader::decode(
     const Imath::Box2i window  = geometry.data;
     const Imath::Box2i display = geometry.display;
     auto               data    = std::make_shared<FramebufferData>();
+    for (auto channel = header.channels().begin(); channel != header.channels().end(); ++channel)
+        data->sourceChannelNames.push_back(channel.name());
     data->resolutionLevel = level;
     data->resolutionLevels = geometry.levels;
     data->rawViews             = ViewMetadata::read(header);

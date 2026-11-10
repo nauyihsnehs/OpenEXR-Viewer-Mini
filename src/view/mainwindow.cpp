@@ -1646,55 +1646,40 @@ void MainWindow::on_action_Save_triggered()
     const QPointer<OpenEXRImage> guardedImage(widget ? widget->sourceImage() : nullptr);
     const ResolutionLevel savedLevel = widget ? widget->resolutionLevel() : ResolutionLevel();
     const QRect savedCrop = model->previewCrop();
-    bool multilevel = false;
-    bool deepSource = false;
-    if (guardedImage) {
-        for (int part = 0; part < guardedImage->parts(); ++part) {
-            const auto& header = guardedImage->header(part);
-            deepSource |= header.hasType() && header.type() == "deepscanline";
-            if (header.hasTileDescription() && header.tileDescription().mode != Imf::ONE_LEVEL)
-                multilevel = true; // Also warn when another part restricts the document to level 0.
-        }
-    }
     const auto environment = std::make_shared<EnvironmentProjection::Snapshot>(model->projectionSnapshot());
     const auto preview = std::make_shared<PreviewImage::Snapshot>(PreviewImage::capture(*model));
     const auto mask = std::make_shared<Masking::Snapshot>();
     mask->state = model->maskState();
     mask->error = model->maskError();
     if (model->isFullPreviewReady() && model->maskSnapshot()) *mask = *model->maskSnapshot();
-    dialog.setEnvironmentSource(*environment);
-    dialog.setResolutionLevelInfo(savedLevel, multilevel);
-    dialog.setDeepSourceInfo(model && bool(model->deepSamples()), deepSource);
-    dialog.setHdrDisplayPreview(bool(model->hdrPreview()));
-    const auto updateSource = [&dialog, guardedModel, guardedImage, preview, environment, mask, savedCrop] {
+    const auto exportSource = [guardedModel, guardedImage, savedLevel, savedCrop, environment, preview, mask] {
+        ImageSave::Source source;
+        if (!guardedModel || !guardedImage || !guardedModel->isImageLoaded()) return source;
+        source.activeModel = guardedModel.data();
+        source.sourceImage = guardedImage.data();
+        source.resolutionLevel = savedLevel;
+        source.activeCrop = savedCrop;
+        source.environment = environment;
+        source.preview = preview;
+        source.mask = mask;
+        return source;
+    };
+    const auto updateSource = [&dialog, guardedModel, preview, environment, mask, exportSource] {
         if (guardedModel && guardedModel->isFullPreviewReady() && preview->image.isNull()) {
             *preview = PreviewImage::capture(*guardedModel);
             *environment = guardedModel->projectionSnapshot();
             if (guardedModel->maskSnapshot()) *mask = *guardedModel->maskSnapshot();
-            dialog.setEnvironmentSource(*environment);
-            dialog.setHdrDisplayPreview(bool(guardedModel->hdrPreview()));
         }
-        ImageSave::Source source;
-        source.activeModel = guardedModel.data();
-        source.activeCrop = savedCrop;
-        source.preview = preview;
-        dialog.setSourceSizes(source);
-        dialog.setSourceState(
-          guardedModel && guardedImage && guardedModel->isImageLoaded(),
-          guardedModel && !preview->image.isNull(),
-          guardedModel ? guardedModel->errorString() : QString(),
-          guardedModel && guardedModel->isDerivedPreview());
-        dialog.setMaskInfo(mask->state.mode != MaskState::Off,
-          mask->state.mode == MaskState::Off || bool(mask->opacity), mask->error);
+        dialog.setSource(exportSource());
     };
     updateSource();
     connect(model, &FramebufferModel::readinessChanged, &dialog, updateSource);
     connect(model, &QObject::destroyed, &dialog, [&dialog] {
-        dialog.setSourceState(false, false);
+        dialog.setSource({});
     });
     if (guardedImage) {
         connect(guardedImage.data(), &QObject::destroyed, &dialog, [&dialog] {
-            dialog.setSourceState(false, false);
+            dialog.setSource({});
         });
     }
 
@@ -1702,29 +1687,14 @@ void MainWindow::on_action_Save_triggered()
       &dialog,
       &SaveImageDialog::saveRequested,
       &dialog,
-      [this, &dialog, guardedModel, guardedImage, updateSource, savedLevel, savedCrop, environment, preview, mask]() {
+      [this, &dialog, updateSource, exportSource]() {
           updateSource();
-          if (!guardedModel || !guardedImage || !guardedModel->isImageLoaded()) return;
-          ImageSave::Source source;
-          source.activeModel = guardedModel.data();
-          source.sourceImage = guardedImage.data();
-          source.resolutionLevel = savedLevel;
-          source.activeCrop = savedCrop;
-          source.environment = environment;
-          source.preview = preview;
-          source.mask = mask;
-          ImageSave::Options options    = dialog.options();
-          if (options.target == ImageSave::TargetPreview && preview->image.isNull())
-              return;
-          ImageSave::Result  saveResult = ImageSave::save(source, options);
-
+          ImageSave::Options options = dialog.options();
+          ImageSave::Result saveResult = ImageSave::save(exportSource(), options);
           if (saveResult.status == ImageSave::StatusConflict) {
               options.conflict = conflictChoice(this, saveResult.paths);
               updateSource();
-              if (!guardedModel || !guardedImage || !guardedModel->isImageLoaded()) return;
-              if (options.target == ImageSave::TargetPreview && preview->image.isNull())
-                  return;
-              saveResult       = ImageSave::save(source, options);
+              saveResult = ImageSave::save(exportSource(), options);
           }
 
           const bool saved = saveResult.status == ImageSave::StatusSaved;

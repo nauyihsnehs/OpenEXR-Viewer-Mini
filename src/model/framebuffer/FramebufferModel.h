@@ -165,6 +165,7 @@ class FramebufferModel: public QObject
     };
     PixelReadout pixelReadout(int x, int y) const;
     virtual std::vector<std::string> rawChannelNames() const          = 0;
+    const std::vector<std::string>& sourceChannelNames() const { return m_data->sourceChannelNames; }
     virtual std::vector<int> rawChannelComponents() const
     {
         std::vector<int> components(rawChannelNames().size());

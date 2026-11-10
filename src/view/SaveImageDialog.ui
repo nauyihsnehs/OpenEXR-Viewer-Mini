@@ -2,273 +2,623 @@
 <ui version="4.0">
  <class>SaveImageDialog</class>
  <widget class="QDialog" name="SaveImageDialog">
+  <property name="windowTitle">
+   <string>Export</string>
+  </property>
   <property name="geometry">
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>520</width>
-    <height>390</height>
+    <width>560</width>
+    <height>700</height>
    </rect>
   </property>
-  <property name="windowTitle">
-   <string>Export</string>
-  </property>
-  <layout class="QVBoxLayout" name="verticalLayout">
+  <layout class="QVBoxLayout" name="verticalLayout" stretch="1,0,0,0,0">
+   <property name="spacing"><number>8</number></property>
    <item>
-    <layout class="QFormLayout" name="topFormLayout">
-     <property name="fieldGrowthPolicy">
-      <enum>QFormLayout::ExpandingFieldsGrow</enum>
+    <widget class="QScrollArea" name="optionsScroll">
+     <property name="widgetResizable">
+      <bool>true</bool>
      </property>
-     <item row="0" column="0">
-      <widget class="QLabel" name="targetLabel">
-       <property name="text">
-        <string>Target:</string>
+     <property name="frameShape">
+      <enum>QFrame::NoFrame</enum>
+     </property>
+     <property name="horizontalScrollBarPolicy">
+      <enum>Qt::ScrollBarAlwaysOff</enum>
+     </property>
+     <widget class="QWidget" name="optionsBody">
+      <layout class="QVBoxLayout" name="optionsLayout">
+       <property name="spacing"><number>16</number></property>
+       <property name="alignment">
+        <set>Qt::AlignTop</set>
        </property>
-      </widget>
-     </item>
-     <item row="0" column="1">
-      <widget class="QComboBox" name="targetCombo"/>
-     </item>
-     <item row="1" column="0">
-      <widget class="QLabel" name="formatLabel">
-       <property name="text">
-        <string>Format:</string>
-       </property>
-      </widget>
-     </item>
-     <item row="1" column="1">
-      <widget class="QComboBox" name="formatCombo"/>
-     </item>
-     <item row="2" column="0">
-      <widget class="QLabel" name="pathLabel">
-       <property name="text">
-        <string>Path:</string>
-       </property>
-      </widget>
-     </item>
-     <item row="2" column="1">
-      <layout class="QHBoxLayout" name="pathLayout">
        <item>
-        <widget class="QLineEdit" name="pathEdit"/>
+        <widget class="QWidget" name="selectionPanel">
+         <layout class="QVBoxLayout" name="selectionLayout">
+          <property name="spacing"><number>16</number></property>
+          <property name="leftMargin"><number>0</number></property>
+          <property name="topMargin"><number>0</number></property>
+          <property name="rightMargin"><number>0</number></property>
+          <property name="bottomMargin"><number>0</number></property>
+          <item>
+           <widget class="QWidget" name="contentPanel">
+            <layout class="QVBoxLayout" name="contentLayout">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property>
+             <property name="topMargin"><number>0</number></property>
+             <property name="rightMargin"><number>0</number></property>
+             <property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QLabel" name="contentLabel">
+               <property name="text"><string>Content:</string></property>
+              </widget>
+             </item>
+             <item><widget class="QWidget" name="contentChoices" /></item>
+             <item>
+              <widget class="QLabel" name="contentInfoLabel">
+               <property name="text"><string /></property>
+               <property name="wordWrap"><bool>true</bool></property>
+               <property name="textFormat"><enum>Qt::PlainText</enum></property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item>
+           <widget class="QWidget" name="processingSelectionPanel">
+            <layout class="QVBoxLayout" name="processingSelectionLayout">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property>
+             <property name="topMargin"><number>0</number></property>
+             <property name="rightMargin"><number>0</number></property>
+             <property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QLabel" name="processingLabel">
+               <property name="text"><string>Processing:</string></property>
+              </widget>
+             </item>
+             <item><widget class="QWidget" name="processingChoices" /></item>
+            </layout>
+           </widget>
+          </item>
+          <item>
+           <widget class="QWidget" name="formatPanel">
+            <layout class="QVBoxLayout" name="formatLayout">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property>
+             <property name="topMargin"><number>0</number></property>
+             <property name="rightMargin"><number>0</number></property>
+             <property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QLabel" name="formatLabel">
+               <property name="text"><string>Format:</string></property>
+              </widget>
+             </item>
+             <item><widget class="QWidget" name="formatChoices" /></item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
+        </widget>
        </item>
        <item>
-        <widget class="QPushButton" name="browseButton">
-         <property name="text">
-          <string/>
-         </property>
+        <widget class="QWidget" name="processingPanel">
+         <layout class="QVBoxLayout" name="processingLayout">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item>
+           <widget class="QWidget" name="bracketPanel">
+            <layout class="QFormLayout" name="bracketLayout">
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <property name="fieldGrowthPolicy">
+              <enum>QFormLayout::ExpandingFieldsGrow</enum>
+             </property>
+             <item row="0" column="0" colspan="2">
+              <widget class="QWidget" name="bracketCountPanel">
+               <layout class="QVBoxLayout" name="bracketCountLayout">
+                <property name="spacing"><number>6</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QLabel" name="bracketCountLabel">
+                  <property name="text"><string>Count:</string></property>
+                 </widget>
+                </item>
+                <item><widget class="QWidget" name="bracketCountChoices" /></item>
+               </layout>
+              </widget>
+             </item>
+             <item row="1" column="0">
+              <widget class="QLabel" name="bracketStepLabel">
+               <property name="text">
+                <string>Step:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="1">
+              <widget class="QDoubleSpinBox" name="bracketStepSpinBox" />
+             </item>
+             <item row="2" column="0">
+              <widget class="QLabel" name="bracketCenterLabel">
+               <property name="text">
+                <string>Center:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="1">
+              <widget class="QDoubleSpinBox" name="bracketCenterSpinBox" />
+             </item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
         </widget>
        </item>
-      </layout>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QWidget" name="sizePanel">
-      <layout class="QFormLayout" name="sizeLayout">
-       <property name="leftMargin"><number>0</number></property>
-       <property name="topMargin"><number>0</number></property>
-       <property name="rightMargin"><number>0</number></property>
-       <property name="bottomMargin"><number>0</number></property>
-       <item row="0" column="0">
-        <widget class="QLabel" name="sizeLabel">
-         <property name="text">
-          <string>Size:</string>
-         </property>
+       <item>
+        <widget class="QWidget" name="sizePanel">
+         <layout class="QFormLayout" name="sizeLayout">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <item row="0" column="0" colspan="2">
+           <widget class="QWidget" name="sizePresetPanel">
+            <layout class="QVBoxLayout" name="sizePresetLayout">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property>
+             <property name="topMargin"><number>0</number></property>
+             <property name="rightMargin"><number>0</number></property>
+             <property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QLabel" name="sizeLabel">
+               <property name="text"><string>Size:</string></property>
+              </widget>
+             </item>
+             <item><widget class="QWidget" name="sizeChoices" /></item>
+            </layout>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="sizeWidthLabel">
+            <property name="text">
+             <string>Width:</string>
+            </property>
+            <property name="buddy">
+             <cstring>sizeWidth</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QSpinBox" name="sizeWidth">
+            <property name="keyboardTracking">
+             <bool>false</bool>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>2147483647</number>
+            </property>
+            <property name="suffix">
+             <string> px</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="sizeHeightLabel">
+            <property name="text">
+             <string>Height:</string>
+            </property>
+            <property name="buddy">
+             <cstring>sizeHeight</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QSpinBox" name="sizeHeight">
+            <property name="keyboardTracking">
+             <bool>false</bool>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>2147483647</number>
+            </property>
+            <property name="suffix">
+             <string> px</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QCheckBox" name="lockAspectCheckBox">
+            <property name="text">
+             <string>Lock aspect ratio</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0" colspan="2">
+           <widget class="QLabel" name="sizeInfoLabel">
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
         </widget>
        </item>
-       <item row="0" column="1">
-        <widget class="QComboBox" name="sizeCombo"/>
-       </item>
-       <item row="1" column="0">
-        <widget class="QLabel" name="sizeWidthLabel">
-         <property name="text"><string>Width:</string></property>
-         <property name="buddy"><cstring>sizeWidth</cstring></property>
+       <item>
+        <widget class="QWidget" name="projectionSizePanel">
+         <layout class="QFormLayout" name="projectionSizeLayout">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="fieldGrowthPolicy">
+           <enum>QFormLayout::ExpandingFieldsGrow</enum>
+          </property>
+         </layout>
         </widget>
        </item>
-       <item row="1" column="1">
-        <widget class="QSpinBox" name="sizeWidth">
-         <property name="keyboardTracking"><bool>false</bool></property>
-         <property name="minimum"><number>1</number></property>
-         <property name="maximum"><number>2147483647</number></property>
-         <property name="suffix"><string> px</string></property>
+       <item>
+        <widget class="QWidget" name="jpegPanel">
+         <layout class="QFormLayout" name="jpegLayout">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="fieldGrowthPolicy">
+           <enum>QFormLayout::ExpandingFieldsGrow</enum>
+          </property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="qualityLabel">
+            <property name="text">
+             <string>Quality:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QSpinBox" name="qualitySpinBox" />
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="jpegBackgroundLabel">
+            <property name="text">
+             <string>Background:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QWidget" name="jpegBackgroundChoices" />
+          </item>
+         </layout>
         </widget>
        </item>
-       <item row="2" column="0">
-        <widget class="QLabel" name="sizeHeightLabel">
-         <property name="text"><string>Height:</string></property>
-         <property name="buddy"><cstring>sizeHeight</cstring></property>
-        </widget>
-       </item>
-       <item row="2" column="1">
-        <widget class="QSpinBox" name="sizeHeight">
-         <property name="keyboardTracking"><bool>false</bool></property>
-         <property name="minimum"><number>1</number></property>
-         <property name="maximum"><number>2147483647</number></property>
-         <property name="suffix"><string> px</string></property>
-        </widget>
-       </item>
-       <item row="3" column="1">
-        <widget class="QCheckBox" name="lockAspectCheckBox">
-         <property name="text"><string>Lock aspect ratio</string></property>
-         <property name="checked"><bool>true</bool></property>
-        </widget>
-       </item>
-       <item row="4" column="0">
-        <widget class="QLabel" name="resamplingLabel">
-         <property name="text"><string>Resampling:</string></property>
-         <property name="buddy"><cstring>resamplingCombo</cstring></property>
-        </widget>
-       </item>
-       <item row="4" column="1">
-        <widget class="QComboBox" name="resamplingCombo"/>
-       </item>
-       <item row="5" column="0" colspan="2">
-        <widget class="QLabel" name="sizeInfoLabel">
-         <property name="wordWrap"><bool>true</bool></property>
-        </widget>
-       </item>
-      </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QStackedWidget" name="parameterStack">
-     <widget class="QWidget" name="previewPage">
-      <layout class="QFormLayout" name="previewLayout">
-       <item row="1" column="0">
-        <widget class="QLabel" name="qualityLabel">
-         <property name="text">
-          <string>Quality:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="1" column="1">
-        <widget class="QSpinBox" name="qualitySpinBox"/>
-       </item>
-       <item row="2" column="0">
-        <widget class="QLabel" name="jpegBackgroundLabel">
-         <property name="text">
-          <string>Background:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="2" column="1">
-        <widget class="QComboBox" name="jpegBackgroundCombo"/>
-       </item>
-       <item row="3" column="0">
-        <widget class="QLabel" name="bracketCountLabel">
-         <property name="text">
-          <string>Count:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="3" column="1">
-        <widget class="QComboBox" name="bracketCountCombo"/>
-       </item>
-       <item row="4" column="0">
-        <widget class="QLabel" name="bracketStepLabel">
-         <property name="text">
-          <string>Step:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="4" column="1">
-        <widget class="QDoubleSpinBox" name="bracketStepSpinBox"/>
-       </item>
-       <item row="5" column="0">
-        <widget class="QLabel" name="bracketCenterLabel">
-         <property name="text">
-          <string>Center:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="5" column="1">
-        <widget class="QDoubleSpinBox" name="bracketCenterSpinBox"/>
-       </item>
-       <item row="6" column="0" colspan="2">
-        <widget class="QLabel" name="hdrDisplayNotice">
-         <property name="wordWrap"><bool>true</bool></property>
-         <property name="text"><string>HDR display mode: PNG/JPEG exports use the SDR Exposure preview at the same EV. Windows HDR brightness is not included.</string></property>
-        </widget>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="exrPage">
-      <layout class="QFormLayout" name="exrLayout">
-       <item row="0" column="0">
-        <widget class="QLabel" name="compressionLabel">
-         <property name="text">
-          <string>Compression:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="0" column="1">
-        <widget class="QComboBox" name="compressionCombo"/>
-       </item>
-       <item row="1" column="0">
-        <widget class="QLabel" name="pixelTypeLabel">
-         <property name="text">
-          <string>Pixel type:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="1" column="1">
-        <widget class="QComboBox" name="pixelTypeCombo"/>
-       </item>
-       <item row="2" column="0">
-        <widget class="QLabel" name="channelScopeLabel">
-         <property name="text">
-          <string>Channels:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="2" column="1">
-        <widget class="QComboBox" name="channelScopeCombo"/>
-       </item>
-       <item row="3" column="0">
-        <widget class="QLabel" name="metadataLabel">
-         <property name="text">
-          <string>Metadata:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="3" column="1">
-        <widget class="QComboBox" name="metadataCombo"/>
-       </item>
-       <item row="4" column="0">
-        <widget class="QLabel" name="multipartLabel">
-         <property name="text">
-          <string>Multipart:</string>
-         </property>
-        </widget>
-       </item>
-       <item row="4" column="1">
-        <widget class="QComboBox" name="multipartCombo"/>
-       </item>
-       <item row="5" column="1">
-        <widget class="QLabel" name="deepMultipartLabel">
-         <property name="text"><string>Preserved (Deep)</string></property>
-         <property name="toolTip"><string>Deep export requires preserving the source parts.</string></property>
-        </widget>
-       </item>
-       <item row="6" column="0" colspan="2">
-        <widget class="QLabel" name="deepInfoLabel">
-         <property name="wordWrap"><bool>true</bool></property>
-         <property name="text"><string>All Deep samples in exported pixels saved; Depth Range ignored. A and Z included.</string></property>
-         <property name="toolTip"><string>Deep Scanline uses lossless ZIPS and original channel types. Active Source follows Crop; Layered Source keeps full source windows. All samples within exported pixels are saved, regardless of the preview Depth Range. A and Z are included as dependencies.</string></property>
-        </widget>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="hdrPage">
-      <layout class="QVBoxLayout" name="hdrLayout">
        <item>
         <widget class="QLabel" name="hdrInfoLabel">
          <property name="wordWrap">
           <bool>true</bool>
          </property>
          <property name="text">
-          <string>RGB radiance; Alpha discarded. Single channel → RGB.</string>
+          <string>RGB radiance; Alpha discarded. Single channel → RGB. Negative values always become zero. NaN/Inf become zero unless repaired in Advanced.</string>
          </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="hdrDisplayNotice">
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+         <property name="text">
+          <string>HDR display mode: PNG/JPEG exports use the SDR Exposure preview at the same EV. Windows HDR brightness is not included.</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="deepInfoLabel">
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+         <property name="text">
+          <string>All Deep samples in exported pixels saved; Depth Range ignored. A and Z included. Native Deep values and channel types are unchanged by numeric processing.</string>
+         </property>
+         <property name="toolTip">
+          <string>Deep Scanline uses lossless ZIPS and original channel types. Active Layer follows Crop; All Layers keeps full source windows. Depth Range does not filter the exported samples. A and Z are included as dependencies.</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="resolutionLevelLabel">
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+         <property name="text">
+          <string />
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QWidget" name="pathPanel">
+         <layout class="QFormLayout" name="exportPathLayout">
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="fieldGrowthPolicy">
+           <enum>QFormLayout::ExpandingFieldsGrow</enum>
+          </property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="pathLabel">
+            <property name="text">
+             <string>Path:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <layout class="QHBoxLayout" name="pathLayout">
+            <item>
+             <widget class="QLineEdit" name="pathEdit" />
+            </item>
+            <item>
+             <widget class="QPushButton" name="browseButton">
+              <property name="text">
+               <string />
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QToolButton" name="advancedButton">
+         <property name="text">
+          <string>Advanced</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+         <property name="toolButtonStyle">
+          <enum>Qt::ToolButtonTextBesideIcon</enum>
+         </property>
+         <property name="arrowType">
+          <enum>Qt::RightArrow</enum>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QWidget" name="advancedPanel">
+         <layout class="QFormLayout" name="advancedLayout">
+          <property name="leftMargin">
+           <number>12</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="fieldGrowthPolicy">
+           <enum>QFormLayout::ExpandingFieldsGrow</enum>
+          </property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="resamplingLabel">
+            <property name="text">
+             <string>Resampling:</string>
+            </property>
+            <property name="buddy">
+             <cstring>resamplingChoices</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QWidget" name="resamplingChoices" />
+          </item>
+          <item row="1" column="0" colspan="2">
+           <widget class="QWidget" name="compressionPanel">
+            <layout class="QVBoxLayout" name="compressionLayout">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property>
+             <property name="topMargin"><number>0</number></property>
+             <property name="rightMargin"><number>0</number></property>
+             <property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QLabel" name="compressionLabel">
+               <property name="text"><string>Compression:</string></property>
+              </widget>
+             </item>
+             <item><widget class="QWidget" name="compressionChoices" /></item>
+            </layout>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="pixelTypeLabel">
+            <property name="text">
+             <string>Pixel type:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QWidget" name="pixelTypeChoices" />
+          </item>
+          <item row="3" column="0">
+           <widget class="QLabel" name="channelScopeLabel">
+            <property name="text">
+             <string>Channels:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QWidget" name="channelScopeChoices" />
+          </item>
+          <item row="4" column="0">
+           <widget class="QLabel" name="metadataLabel">
+            <property name="text">
+             <string>Metadata:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="QCheckBox" name="metadataCheckBox">
+            <property name="text">
+             <string>Preserve basic metadata</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="0">
+           <widget class="QLabel" name="multipartLabel">
+            <property name="text">
+             <string>Multipart:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="QWidget" name="multipartField">
+            <layout class="QVBoxLayout" name="multipartFieldLayout">
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="topMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
+             </property>
+             <property name="bottomMargin">
+              <number>0</number>
+             </property>
+             <item>
+              <widget class="QWidget" name="multipartChoices" />
+             </item>
+             <item>
+              <widget class="QLabel" name="deepMultipartLabel">
+               <property name="text">
+                <string>Preserved (Deep / multiview)</string>
+               </property>
+               <property name="toolTip">
+                <string>Deep and multiview exports require preserving the source parts.</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item row="6" column="0" colspan="2">
+           <widget class="QWidget" name="numericProcessingPanel">
+            <layout class="QVBoxLayout" name="numericProcessingLayout">
+             <property name="spacing"><number>6</number></property>
+             <property name="leftMargin"><number>0</number></property>
+             <property name="topMargin"><number>8</number></property>
+             <property name="rightMargin"><number>0</number></property>
+             <property name="bottomMargin"><number>0</number></property>
+             <item>
+              <widget class="QLabel" name="numericProcessingLabel">
+               <property name="text"><string>Numeric processing:</string></property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QWidget" name="numericChoicesPanel">
+               <layout class="QVBoxLayout" name="numericChoicesLayout">
+                <property name="spacing"><number>8</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QCheckBox" name="clampHalfCheckBox">
+                  <property name="text"><string>Clamp to HALF range (±65504)</string></property>
+                  <property name="toolTip"><string>Limit finite values in every channel written as HALF. Does not repair NaN/Inf or change small-value rounding.</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QCheckBox" name="clampNegativeCheckBox">
+                  <property name="text"><string>Clamp negative colors to zero</string></property>
+                  <property name="toolTip"><string>Clamp finite negative R/G/B/Y/RY/BY values after repair. Alpha, depth and complete same-prefix XYZ groups are excluded.</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QCheckBox" name="repairNonFiniteCheckBox">
+                  <property name="text"><string>Repair NaN/Inf colors (3×3)</string></property>
+                  <property name="toolTip"><string>After resizing or projection, replace nonfinite color samples with the mean of finite neighbors in the original output grid. No finite neighbors: zero. Repaired samples are not reused. HDR processes the final RGB channels.</string></property>
+                 </widget>
+                </item>
+               </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="mixedProcessingLabel">
+               <property name="text"><string>Pixel type, compression and numeric processing apply to flat Parts only. Deep samples keep their original values and types.</string></property>
+               <property name="wordWrap"><bool>true</bool></property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
         </widget>
        </item>
       </layout>
@@ -276,15 +626,48 @@
     </widget>
    </item>
    <item>
-    <widget class="QLabel" name="resolutionLevelLabel">
-     <property name="wordWrap"><bool>true</bool></property>
-     <property name="text"><string/></property>
+    <widget class="QFrame" name="exportFooterSeparator">
+     <property name="minimumSize"><size><width>0</width><height>1</height></size></property>
+     <property name="maximumSize"><size><width>16777215</width><height>1</height></size></property>
+     <property name="frameShape"><enum>QFrame::HLine</enum></property>
+     <property name="frameShadow"><enum>QFrame::Plain</enum></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="summaryPanel">
+     <layout class="QVBoxLayout" name="summaryLayout">
+      <property name="spacing"><number>6</number></property>
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item>
+       <widget class="QLabel" name="summaryLabel">
+        <property name="text"><string /></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="textFormat"><enum>Qt::PlainText</enum></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="summaryDetailsLabel">
+        <property name="text"><string /></property>
+        <property name="wordWrap"><bool>true</bool></property>
+        <property name="textFormat"><enum>Qt::PlainText</enum></property>
+       </widget>
+      </item>
+     </layout>
     </widget>
    </item>
    <item>
     <widget class="QLabel" name="statusLabel">
      <property name="text">
       <string>Ready</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="textFormat">
+      <enum>Qt::PlainText</enum>
      </property>
     </widget>
    </item>
@@ -300,6 +683,6 @@
    </item>
   </layout>
  </widget>
- <resources/>
- <connections/>
+ <resources />
+ <connections />
 </ui>

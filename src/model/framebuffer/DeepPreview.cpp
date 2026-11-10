@@ -31,6 +31,7 @@ namespace {
         data->pixelAspect = source.pixelAspect;
         data->resolutionLevel = source.resolutionLevel; data->resolutionLevels = source.resolutionLevels;
         data->rawViews = source.rawViews; data->sourceSampling = source.sourceSampling;
+        data->sourceChannelNames = source.sourceChannelNames;
         data->hasRawChromaticities = source.hasRawChromaticities;
         data->rawChromaticities = source.rawChromaticities;
         data->minimum = source.minimum; data->maximum = source.maximum;

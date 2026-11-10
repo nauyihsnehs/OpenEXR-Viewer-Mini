@@ -99,6 +99,16 @@ QWidget#welcomePage, QWidget#welcomeContent { background: #202226; }
 QWidget#welcomeContent QLabel { background: transparent; }
 QLabel#welcomeTitle { font-size: 24px; font-weight: 600; }
 QLabel#welcomeHint { color: #a1a8b3; }
+QDialog#SaveImageDialog QLabel[exportTextRole] { background: transparent; font-weight: 400; }
+QDialog#SaveImageDialog QLabel[exportTextRole="section"],
+QDialog#SaveImageDialog QLabel[exportTextRole="summary"] { color: #e2e5ea; font-weight: 600; }
+QDialog#SaveImageDialog QLabel[exportTextRole="field"],
+QDialog#SaveImageDialog QLabel[exportTextRole="hint"],
+QDialog#SaveImageDialog QLabel[exportTextRole="status"] { color: #a1a8b3; }
+QDialog#SaveImageDialog QLabel[exportStatus="success"] { color: #86c995; }
+QDialog#SaveImageDialog QLabel[exportStatus="error"] { color: #ff9b94; }
+QDialog#SaveImageDialog QLabel:disabled { color: #747b85; }
+QDialog#SaveImageDialog QFrame#exportFooterSeparator { border: none; background: #3a3f47; }
 QTabWidget::pane { border: none; }
 QTabBar { background: #202226; }
 QTabBar::tab {

@@ -3,6 +3,7 @@
 #include <QString>
 #include <util/ResolutionLevel.h>
 #include <QStringList>
+#include <QList>
 #include <QRect>
 #include <util/EnvironmentProjection.h>
 #include <util/PreviewImage.h>
@@ -13,14 +14,8 @@ class OpenEXRImage;
 
 namespace ImageSave
 {
-    enum Target
-    {
-        TargetPreview,
-        TargetActiveOriginal,
-        TargetLayeredOriginal,
-        TargetHdrBracketedImages,
-        TargetProjectionConversion,
-    };
+    enum Content { CurrentView, ActiveLayer, AllLayers };
+    enum Processing { NoProcessing, Projection, ExposureBracket };
 
     enum Format
     {
@@ -84,7 +79,8 @@ namespace ImageSave
     enum Resampling { Smooth, Nearest };
 
     struct Options {
-        Target  target = TargetPreview;
+        Content content = CurrentView;
+        Processing processing = NoProcessing;
         Format  format = FormatPng;
         QString path;
         EnvironmentProjection::State projection;
@@ -96,13 +92,17 @@ namespace ImageSave
         JpegBackground jpegBackground = BackgroundBlack;
 
         ExrCompression  compression  = CompressionZip;
-        ExrPixelType    pixelType    = PixelHalf;
+        ExrPixelType    pixelType    = PixelFloat;
         ChannelScope    channelScope = ChannelsAll;
         MetadataPolicy  metadata     = MetadataBasic;
         MultipartPolicy multipart    = MultipartPreserve;
         ConflictPolicy  conflict     = ConflictAsk;
 
-        int    bracketCount    = 3;
+        bool clampHalfRange = false;
+        bool clampNegativeColors = false;
+        bool repairNonFiniteColors = false;
+
+        int    bracketCount    = 5;
         double bracketStepEv   = 2.;
         double bracketCenterEv = 0.;
     };
@@ -111,7 +111,7 @@ namespace ImageSave
         const FramebufferModel* activeModel = nullptr;
         OpenEXRImage*           sourceImage = nullptr;
         ResolutionLevel resolutionLevel;
-        QRect activeCrop; // Captured absolute pixels; applies only to Active Source.
+        QRect activeCrop; // Captured native crop; direct Active Layer exports only.
         std::shared_ptr<const EnvironmentProjection::Snapshot> environment;
         std::shared_ptr<const PreviewImage::Snapshot> preview;
         std::shared_ptr<const Masking::Snapshot> mask;
@@ -123,9 +123,24 @@ namespace ImageSave
         QStringList paths;
     };
 
+    struct Capabilities {
+        QList<Format> formats;
+        QString unavailableReason;
+        bool resize = false;
+        bool crop = false;
+        bool mask = false;
+        bool deep = false;
+        bool flatExr = false;
+        bool colorProcessing = false;
+        bool preserveParts = false;
+        bool multilevel = false;
+    };
+
+    Capabilities capabilities(const Source& source, Content content, Processing processing, Format format);
+    QString     validate(const Source& source, const Options& options);
     QString     extension(Format format);
     QString     filter(Format format);
-    QSize       baseSize(const Source& source, Target target, Format format);
+    QSize       baseSize(const Source& source, const Options& options);
     bool        validOutputSize(const QSize& size);
     QStringList outputPaths(const Source& source, const Options& options);
     Result      save(const Source& source, const Options& options);

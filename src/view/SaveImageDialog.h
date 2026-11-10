@@ -1,36 +1,25 @@
 #pragma once
 
 #include <io/ImageSave.h>
-
 #include <QDialog>
+#include <map>
+#include <utility>
 
-class QComboBox;
+class ExportChoiceGroup;
 class QSpinBox;
 class QDoubleSpinBox;
-class QLabel;
-
-namespace Ui
-{
-    class SaveImageDialog;
-}
+namespace Ui { class SaveImageDialog; }
 
 class SaveImageDialog: public QDialog
 {
     Q_OBJECT
-
   public:
     explicit SaveImageDialog(const QString& path, QWidget* parent = nullptr);
     ~SaveImageDialog();
 
     ImageSave::Options options() const;
-    void               setStatus(const QString& message, bool error);
-    void setResolutionLevelInfo(ResolutionLevel level, bool multilevel);
-    void setDeepSourceInfo(bool activeDeep, bool fileDeep);
-    void setHdrDisplayPreview(bool enabled);
-    void setMaskInfo(bool active, bool ready, const QString& error);
-    void setEnvironmentSource(const EnvironmentProjection::Snapshot& source);
-    void setSourceSizes(const ImageSave::Source& source);
-    void setSourceState(bool available, bool previewReady, const QString& error = QString(), bool derived = false);
+    void setSource(const ImageSave::Source& source);
+    void setStatus(const QString& message, bool error);
 
   public slots:
     void reject() override;
@@ -40,43 +29,50 @@ class SaveImageDialog: public QDialog
 
   private:
     void setupOptions();
-    void restoreLastOptions();
+    void setupPresentation();
+    void changeSelection(bool contentChanged);
+    void restorePreset();
+    void rememberPreset();
     void rememberOptions();
     void updateOptions();
-    void updateSaveAvailability();
+    void updateAvailability();
+    void updateSummary();
+    void updateAdvanced();
     void updatePathExtension();
     void requestSave();
     void browse();
     void updateProjectionControls(bool defaults);
     void updateSizeControls(bool heightEdited = false);
-    bool canResize() const;
     QSize baseSize() const;
     QSize outputSize() const;
-
-    ImageSave::Target target() const;
+    int sizeMode() const;
     ImageSave::Format format() const;
 
     Ui::SaveImageDialog* ui;
-    bool m_sourceAvailable = false;
-    bool m_previewReady = false;
-    bool m_derived = false;
-    bool m_activeDeep = false;
-    bool m_fileDeep = false;
-    bool m_hdrDisplayPreview = false;
-    bool m_maskActive = false;
-    bool m_maskReady = true;
-    QString m_maskError;
-    QLabel* m_maskNotice = nullptr;
-    bool m_readinessStatus = true;
-    QString m_previewError;
-    QSize m_previewSize;
-    QSize m_exrSize;
-    QSize m_hdrSize;
-    QSize m_bracketSize;
+    ImageSave::Source m_source;
+    ImageSave::Content m_content = ImageSave::CurrentView;
+    ImageSave::Processing m_processing = ImageSave::NoProcessing;
+    ImageSave::Processing m_activeProcessing = ImageSave::NoProcessing;
+    ImageSave::Capabilities m_capabilities;
+    std::map<std::pair<ImageSave::Content, ImageSave::Processing>, ImageSave::Options> m_presets;
+    bool m_projectionInitialized = false;
+    bool m_projectionEdited = false;
+    bool m_resultStatus = false;
+    bool m_updating = false;
     QSize m_customSize;
-    EnvironmentProjection::Snapshot m_environment;
     QWidget* m_projectionPanel = nullptr;
-    QComboBox* m_projectionType = nullptr;
+    ExportChoiceGroup* m_contentChoices = nullptr;
+    ExportChoiceGroup* m_processingChoices = nullptr;
+    ExportChoiceGroup* m_formatChoices = nullptr;
+    ExportChoiceGroup* m_sizeChoices = nullptr;
+    ExportChoiceGroup* m_resamplingChoices = nullptr;
+    ExportChoiceGroup* m_jpegBackgroundChoices = nullptr;
+    ExportChoiceGroup* m_compressionChoices = nullptr;
+    ExportChoiceGroup* m_pixelTypeChoices = nullptr;
+    ExportChoiceGroup* m_channelScopeChoices = nullptr;
+    ExportChoiceGroup* m_multipartChoices = nullptr;
+    ExportChoiceGroup* m_bracketCountChoices = nullptr;
+    ExportChoiceGroup* m_projectionType = nullptr;
     QSpinBox* m_projectionWidth = nullptr;
     QSpinBox* m_projectionHeight = nullptr;
     QDoubleSpinBox* m_yaw = nullptr;
