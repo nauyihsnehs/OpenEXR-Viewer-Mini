@@ -912,6 +912,35 @@ namespace
         return component < 0 ? 0.f : pixels[offset + component];
     }
 
+    template<class Sample>
+    ImageSave::Result writeHdrPixels(const QString& path, QSize size, const Sample& sample)
+    {
+        const int width = size.width(), height = size.height();
+        if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4)
+            return result(ImageSave::StatusFailed, QObject::tr("The selected HDR output window is too large or empty."));
+        QSaveFile file(path);
+        file.setDirectWriteFallback(false);
+        if (!file.open(QIODevice::WriteOnly))
+            return result(ImageSave::StatusFailed, file.errorString());
+
+        QByteArray header("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n");
+        header += QString("-Y %1 +X %2\n").arg(height).arg(width).toLatin1();
+        if (file.write(header) != header.size())
+            return result(ImageSave::StatusFailed, file.errorString());
+
+        QByteArray line;
+        line.resize(4 * width);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x)
+                rgbe(saneHdrValue(sample(x, y, 0)), saneHdrValue(sample(x, y, 1)),
+                     saneHdrValue(sample(x, y, 2)), line.data() + 4 * x);
+            if (file.write(line) != line.size())
+                return result(ImageSave::StatusFailed, file.errorString());
+        }
+        if (!file.commit()) return result(ImageSave::StatusFailed, file.errorString());
+        return result(ImageSave::StatusSaved, QObject::tr("Saved %1").arg(path), QStringList() << path);
+    }
+
     ImageSave::Result
     writeHdr(const FramebufferModel* model, const ImageSave::Options& options, const QRect& crop)
     {
@@ -954,47 +983,11 @@ namespace
         };
         const double sx = double(outputWindow.width()) / width;
         const double sy = double(outputWindow.height()) / height;
-
-        QSaveFile file(options.path);
-        file.setDirectWriteFallback(false);
-        if (!file.open(QIODevice::WriteOnly)) {
-            return result(ImageSave::StatusFailed, file.errorString());
-        }
-
-        QByteArray header("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n");
-        header += QString("-Y %1 +X %2\n").arg(height).arg(width).toLatin1();
-        if (file.write(header) != header.size()) {
-            return result(ImageSave::StatusFailed, file.errorString());
-        }
-
-        QByteArray line;
-        line.resize(4 * width);
-
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                float color[3];
-                for (int c = 0; c < 3; ++c) {
-                    const float value = resized ? resample((x + .5) * sx - .5, (y + .5) * sy - .5,
-                      outputWindow.width(), outputWindow.height(), options.resampling,
-                      [&](int px, int py) { return sample(px, py, rgb[c]); }) : sample(x, y, rgb[c]);
-                    color[c] = saneHdrValue(value);
-                }
-                rgbe(color[0], color[1], color[2], line.data() + 4 * x);
-            }
-
-            if (file.write(line) != line.size()) {
-                return result(ImageSave::StatusFailed, file.errorString());
-            }
-        }
-
-        if (!file.commit()) {
-            return result(ImageSave::StatusFailed, file.errorString());
-        }
-
-        return result(
-          ImageSave::StatusSaved,
-          QObject::tr("Saved %1").arg(options.path),
-          QStringList() << options.path);
+        return writeHdrPixels(options.path, size, [&](int x, int y, int c) {
+            return resized ? resample((x + .5) * sx - .5, (y + .5) * sy - .5,
+              outputWindow.width(), outputWindow.height(), options.resampling,
+              [&](int px, int py) { return sample(px, py, rgb[c]); }) : sample(x, y, rgb[c]);
+        });
     }
 
     ImageSave::Result savePreview(
@@ -1213,6 +1206,22 @@ namespace
           ? EnvironmentProjection::defaultSize(*snapshot.source, state.type) : options.projectionSize;
         const auto cancel = std::make_shared<std::atomic_bool>(false);
         const auto projected = EnvironmentProjection::project(snapshot, state, size, cancel);
+        if (options.format == ImageSave::FormatHdr) {
+            std::array<int, 3> rgb {{0, 1, 2}};
+            if (snapshot.stride == 1) {
+                rgb = {{0, 0, 0}};
+                const auto& name = snapshot.names.front();
+                const auto dot = name.find_last_of('.');
+                const auto leaf = name.substr(dot == std::string::npos ? 0 : dot + 1);
+                if (leaf == "R") rgb = {{0, -1, -1}};
+                else if (leaf == "G") rgb = {{-1, 0, -1}};
+                else if (leaf == "B") rgb = {{-1, -1, 0}};
+            }
+            return writeHdrPixels(options.path, size, [&](int x, int y, int c) {
+                const size_t p = size_t(y) * size.width() + x;
+                return projected->covers(p) ? rgbSample(projected->pixels, p * snapshot.stride, rgb[c]) : 0.f;
+            });
+        }
         if (options.format == ImageSave::FormatExr) {
             PartData part;
             part.name = "projection";
@@ -1250,7 +1259,7 @@ namespace
             return writeSinglePartExr(part, convertedOptions);
         }
         if (options.format != ImageSave::FormatPng && options.format != ImageSave::FormatJpeg)
-            throw std::runtime_error("Projection Conversion supports PNG, JPEG or EXR.");
+            throw std::runtime_error("Projection Conversion supports PNG, JPEG, EXR or HDR.");
         QImage image = snapshot.mapColors(*projected, cancel);
         if (image.isNull()) throw std::runtime_error("Unable to allocate converted preview.");
         if (options.format == ImageSave::FormatJpeg) {

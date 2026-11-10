@@ -42,6 +42,7 @@ MinimalImageWidget::MinimalImageWidget(QWidget* parent) : QWidget(parent)
     connect(m_view, &GraphicsView::hdrStatusChanged, this, &MinimalImageWidget::updateSummary);
     m_depthRange = new DepthRangeWidget(m_footer);
     m_projection = new ProjectionControls(m_footer);
+    connect(m_projection, &ProjectionControls::presentationChanged, this, &MinimalImageWidget::updateSummary);
     m_resolution = new ResolutionLevelWidget(m_footer);
     connect(m_resolution, &ResolutionLevelWidget::presentationChanged, this, &MinimalImageWidget::updateSummary);
     m_view->watchOutsideZoom(m_footer);
@@ -56,7 +57,9 @@ void MinimalImageWidget::setDocument(ImageFileWidget* document)
 
 int MinimalImageWidget::minimumControlWidth() const
 {
-    return m_resolution->isHidden() ? 1 : m_resolution->width() + 16;
+    const int resolution = m_resolution->isHidden() ? 1 : m_resolution->width() + 16;
+    const int projection = m_projection->isHidden() ? 1 : m_projection->minimumSizeHint().width() + 16;
+    return qMax(resolution, projection);
 }
 
 int MinimalImageWidget::footerHeight() const
@@ -111,7 +114,7 @@ void MinimalImageWidget::updateSummary()
     int top = rowHeight;
     const int depthHeight = m_depthRange->isHidden() ? 0 : m_depthRange->sizeHint().height();
     m_depthRange->setGeometry(0, top, width(), depthHeight); top += depthHeight;
-    const int projectionHeight = m_projection->isHidden() ? 0 : 28;
+    const int projectionHeight = m_projection->isHidden() ? 0 : qMax(28, m_projection->sizeHint().height());
     m_projection->setGeometry(8, top, qMax(0, width() - 16), projectionHeight); top += projectionHeight;
     const int resolutionHeight = m_resolution->isHidden() ? 0 : qMax(28, m_resolution->sizeHint().height());
     m_resolution->setGeometry(8, top, qMax(0, width() - 16), resolutionHeight);

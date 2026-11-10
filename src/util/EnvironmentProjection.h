@@ -42,6 +42,7 @@ struct Snapshot {
 QString name(Type type);
 SourceInfo describe(const FramebufferData& source);
 State resolve(State state, const FramebufferData& source);
+bool needsProjection(const FramebufferData& source, State state);
 QSize defaultSize(const FramebufferData& source, Type type);
 void validateSize(QSize size, Type type);
 QRegion coverage(const FramebufferData& frame);

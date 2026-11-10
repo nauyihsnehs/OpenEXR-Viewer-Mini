@@ -266,7 +266,7 @@ void SaveImageDialog::updateProjectionControls(bool defaults)
     m_projectionHeight->setEnabled(type == Perspective);
     const bool camera = type == Perspective || type == Sphere;
     for (auto* control : {m_yaw, m_pitch, m_fov}) {
-        const bool visible = control == m_fov ? type == Perspective : camera;
+        const bool visible = control == m_yaw || (control == m_fov ? type == Perspective : camera);
         control->setVisible(visible);
         static_cast<QFormLayout*>(m_projectionPanel->layout())->labelForField(control)->setVisible(visible);
     }
@@ -417,14 +417,16 @@ void SaveImageDialog::setupOptions()
     m_yaw->setRange(-180., 180.); m_pitch->setRange(-90., 90.);
     m_fov->setRange(10., 150.); m_fov->setValue(90.);
     for (auto* spin : {m_yaw, m_pitch, m_fov}) { spin->setDecimals(2); spin->setSuffix(QString::fromUtf8("°")); }
+    m_yaw->setDecimals(1);
+    m_yaw->setKeyboardTracking(false);
     form->addRow(tr("Yaw"), m_yaw);
     form->addRow(tr("Pitch"), m_pitch);
     form->addRow(tr("FOV"), m_fov);
-    m_yaw->setAccessibleDescription(tr("Yaw: 0° faces +Z."));
+    m_yaw->setAccessibleDescription(tr("Yaw: 0° faces +Z; positive angles turn toward +X. Applies to every projection."));
     m_pitch->setAccessibleDescription(tr("Pitch: +Y is up."));
     m_fov->setAccessibleDescription(tr("Horizontal field of view"));
-    auto* note = new QLabel(tr("Selected level only. EXR: linear. PNG/JPEG: display colors."), m_projectionPanel);
-    note->setToolTip(tr("EXR stores linear values in one scanline part. PNG/JPEG uses the current display parameters. Only the selected resolution level is exported."));
+    auto* note = new QLabel(tr("Selected level only. EXR/HDR: linear. PNG/JPEG: display colors."), m_projectionPanel);
+    note->setToolTip(tr("EXR stores linear values in one scanline part. HDR stores linear RGB radiance without alpha. PNG/JPEG uses the current display parameters. Only the selected resolution level is exported."));
     note->setWordWrap(true); form->addRow(note);
     ui->verticalLayout->insertWidget(1, m_projectionPanel);
     connect(m_projectionType, static_cast<void(QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
@@ -563,6 +565,8 @@ void SaveImageDialog::updateOptions()
     if (target() == ImageSave::TargetLayeredOriginal || target() == ImageSave::TargetProjectionConversion) {
         ui->formatCombo->addItem(tr("EXR"), ImageSave::FormatExr);
     }
+    if (target() == ImageSave::TargetProjectionConversion)
+        ui->formatCombo->addItem(tr("HDR"), ImageSave::FormatHdr);
 
     const int index = ui->formatCombo->findData(currentFormat);
     if (index >= 0) ui->formatCombo->setCurrentIndex(index);
@@ -570,7 +574,8 @@ void SaveImageDialog::updateOptions()
     ui->formatCombo->blockSignals(false);
 
     const bool conversion = target() == ImageSave::TargetProjectionConversion;
-    const bool preview = target() == ImageSave::TargetPreview || (conversion && format() != ImageSave::FormatExr);
+    const bool preview = target() == ImageSave::TargetPreview
+      || (conversion && (format() == ImageSave::FormatPng || format() == ImageSave::FormatJpeg));
     m_projectionPanel->setVisible(conversion);
     ui->channelScopeLabel->setVisible(!conversion); ui->channelScopeCombo->setVisible(!conversion);
     ui->metadataLabel->setVisible(!conversion); ui->metadataCombo->setVisible(!conversion);

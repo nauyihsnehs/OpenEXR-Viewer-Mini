@@ -180,12 +180,27 @@ composition and per-pixel sample tables are unsupported.
 
 Environment metadata takes precedence; otherwise complete 2:1 color EXR/HDR with
 square pixels is inferred as LatLong. Cube uses the vertical +X/−X/+Y/−Y/+Z/−Z
-strip. Channels of recognized environments can also project. Pers-view left-drag
-rotates and wheel over the image changes horizontal FOV (10°–150°, default 90°).
-Sphere left-drag rotates; wheel zooms. Middle-drag pans/moves the window.
+strip. Channels of recognized environments can also project.
+
+**Yaw** controls horizontal rotation in complete and minimal views. Enter an angle
+from −180° to 180° in 0.1° increments, or drag the slider. The default is 0°; positive
+yaw turns the viewing direction from +Z toward +X, matching a rightward drag in
+Pers-view/Sphere. The angle carries across projection switches and is retained by
+the existing preview state within the session. Yaw applies to LatLong, Cube,
+Pers-view and Sphere; pitch applies only to Pers-view/Sphere. These controls require
+a complete supported environment; ordinary images, Deep and Anaglyph are excluded.
+
+Nonzero yaw uses the projection canvas and temporarily ignores the native crop.
+Returning to the source layout with yaw 0° restores native display and its crop.
+Masks, source-coordinate readouts and anomaly markers follow the rotated preview.
+Pers-view left-drag still rotates and wheel over the image changes horizontal FOV
+(10°–150°, default 90°). Sphere left-drag rotates; wheel zooms. Middle-drag
+pans/moves the window. LatLong/Cube image dragging keeps its existing pan behavior.
 Reset View restores +Z forward/+Y up and 90° FOV without resetting color/zoom.
-Interaction uses a reduced raster; release or 150 ms wheel idle requests full
-quality. Copy/preview/conversion export waits for full quality. Converted readouts
+Slider interaction uses a reduced raster; release requests full quality. Keyboard
+adjustments and submitted numeric input request full quality directly. View dragging
+also uses a reduced raster; release or 150 ms wheel idle requests full quality.
+Copy/preview/conversion export waits for full quality. Converted readouts
 are interpolated; source statistics remain independent of orientation.
 
 ## Windows HDR
@@ -237,7 +252,7 @@ pending work does not substitute an unfinished image.
 | Layered Source EXR | Source Parts/channels at selected level; Preserve multipart keeps names/order/windows | No | No |
 | Active Source HDR | Display-linear RGB/current Deep composite before exposure/tone mapping; black gaps | Yes | No |
 | Exposure Bracket | 3/5/7/9 PNG/JPEG files around a center EV and step | No | No |
-| Projection | Independent projection, size and camera; PNG/JPEG display colors or EXR linear values | No | No |
+| Projection | Independent projection, size and orientation; PNG/JPEG display colors or EXR/HDR linear values | No | No |
 
 Flat EXR is Scanline HALF/FLOAT with None/RLE/ZIP/PIZ/DWAA/DWAB. Use FLOAT+ZIP for
 value comparisons; HALF/lossy compression can change values. Tile layout and the
@@ -275,12 +290,22 @@ Deep retains required structure and uses Deep Scanline/ZIPS. Deep/multiview flat
 is rejected; ordinary flattened Parts need matching geometry/aspect and, with Basic,
 chromaticities. Depth Range never filters native Deep exports.
 
+Projection export starts with the committed view orientation and allows independent
+Yaw adjustment for every projection. Copy and Preview include the displayed
+rotation; Active Source, Layered Source and Exposure Bracket still use source data.
+To save a rotated linear environment, choose Projection with EXR or HDR. Projection
+does not apply the preview mask or native crop.
+
 Projection export defaults to cube face N, or `max(1, round(LatLong width/4))`:
 LatLong 4N×2N, Cube N×6N, perspective/sphere 2N×2N. Perspective size/FOV is independent;
 other projections retain aspect constraints. EXR defaults to FLOAT+ZIP, one Part,
 origin (0,0), aspect 1, Rec.709 RGB(A) or the scalar's original name/value. Sphere
 adds coverage alpha if needed (`coverage.A` for scalar A). Only LatLong/Cube writes
-`envmap`. Export options do not alter the current view.
+`envmap` in EXR. HDR writes the projected floating-point RGB before exposure/tone
+mapping, discards alpha and makes sphere coverage gaps black. Single R/G/B channels
+retain their color component; other scalar channels become grayscale RGB, matching
+Active Source HDR. Existing RGBE limits on negative/nonfinite values still apply;
+HDR carries no `envmap` tag. Export options do not alter the current view.
 
 Existing files offer Overwrite, Auto Rename or Cancel. Single outputs use temporary
 files and commit after successful writes. Brackets commit individually; a later

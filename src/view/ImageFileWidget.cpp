@@ -690,7 +690,7 @@ void ImageFileWidget::prepareDocument(ResolutionLevel level, bool reopen, std::s
             auto canvas = PreviewImage::Geometry(*preview.model).sceneWindow();
             const auto environment = preview.model->projectionSnapshot();
             const auto projection = EnvironmentProjection::resolve(state.preview.projection, *environment.source);
-            if (preview.model->environmentSource().available() && projection.type != preview.model->rawEnvmap())
+            if (EnvironmentProjection::needsProjection(*environment.source, projection))
                 canvas = QRectF(QPointF(), EnvironmentProjection::defaultSize(*environment.source, projection.type));
             if (!state.view.fit && !state.canvas.isEmpty()) {
                 const QPointF relative((state.view.center.x() - state.canvas.x()) / state.canvas.width(),

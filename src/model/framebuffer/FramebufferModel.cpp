@@ -115,9 +115,7 @@ void FramebufferModel::resetProjectionView()
 
 void FramebufferModel::beginProjectionInteraction()
 {
-    const auto type = requestedProjectionState().type;
-    if (m_projectionInteracting || !environmentSource().available()
-        || (type != EnvironmentProjection::Perspective && type != EnvironmentProjection::Sphere)) return;
+    if (m_projectionInteracting || !isImageLoaded() || !environmentSource().available()) return;
     m_projectionInteracting = true;
     emit readinessChanged();
 }
@@ -188,12 +186,15 @@ FramebufferModel::RenderResult FramebufferModel::renderProjection(
     result.projectionState = snapshot.state;
     result.mapColors = mapper;
     result.interactive = snapshot.interactive;
-    if (data->envmap >= 0 && snapshot.state.type != data->envmap) {
+    if (EnvironmentProjection::needsProjection(*data, snapshot.state)) {
         snapshot.source = data;
         result.projectionCanvas = EnvironmentProjection::defaultSize(*data, snapshot.state.type);
         QSize raster = result.projectionCanvas;
-        if (snapshot.interactive && std::max(raster.width(), raster.height()) > 512)
-            raster.scale(512, 512, Qt::KeepAspectRatio);
+        if (snapshot.interactive && std::max(raster.width(), raster.height()) > 512) {
+            if (snapshot.state.type == EnvironmentProjection::LatLong) raster = QSize(512, 256);
+            else if (snapshot.state.type == EnvironmentProjection::Cube) raster = QSize(512 / 6, 6 * (512 / 6));
+            else raster.scale(512, 512, Qt::KeepAspectRatio);
+        }
         const auto cached = snapshot.cachedProjection;
         if (cached && snapshot.cachedState == snapshot.state
             && QSize(cached->width, cached->height) == raster)
