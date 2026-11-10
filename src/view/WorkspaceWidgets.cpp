@@ -14,10 +14,14 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QFocusEvent>
+#include <QFontMetricsF>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QKeySequence>
+#include <QLineEdit>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QPolygonF>
@@ -28,11 +32,227 @@
 #include <QSlider>
 #include <QResizeEvent>
 #include <QStyle>
+#include <QStyleOptionSpinBox>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVariantAnimation>
+#include <QtMath>
 
 namespace {
+
+class SpinBoxPresentation : public QObject
+{
+  public:
+    SpinBoxPresentation(QAbstractSpinBox* spinBox, QLineEdit* editor)
+      : QObject(spinBox), m_spinBox(spinBox), m_editor(editor),
+        m_displayText(editor->displayText())
+    {
+        spinBox->setFrame(true);
+        spinBox->setButtonSymbols(QAbstractSpinBox::UpDownArrows);
+        spinBox->setAlignment(Qt::AlignLeft);
+        spinBox->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        spinBox->setProperty("numericEditing", false);
+        editor->setFrame(false);
+        editor->setTextMargins(0, 0, 0, 0);
+        // An embedded editor needs its own stylesheet to override native text
+        // insets. A global descendant selector is not sufficient on all styles.
+        editor->setStyleSheet(QStringLiteral(
+          "QLineEdit { background: transparent; border: none; border-radius: 0;"
+          " margin: 0; padding: 0; min-height: 0; }"));
+        spinBox->ensurePolished();
+        spinBox->installEventFilter(this);
+        editor->installEventFilter(this);
+        connect(editor, &QLineEdit::textChanged, this, [this] { checkText(); });
+        connect(spinBox, &QAbstractSpinBox::editingFinished, this, [this] {
+            // Native focus-out handling has already interpreted pending input.
+            finishEditing();
+        });
+        updatePresentation();
+        updateSize();
+    }
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        switch (event->type()) {
+            case QEvent::MouseButtonPress:
+            case QEvent::MouseButtonDblClick: {
+                const auto* mouse = static_cast<QMouseEvent*>(event);
+                if (!m_editing && mouse->button() == Qt::LeftButton
+                    && !isArrow(watched, mouse->pos()) && beginEditing()) {
+                    m_spinBox->setFocus(Qt::MouseFocusReason);
+                    // Do not let the entry click replace the numeric selection.
+                    return true;
+                }
+                break;
+            }
+            case QEvent::FocusIn: {
+                const auto reason = static_cast<QFocusEvent*>(event)->reason();
+                if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
+                    || reason == Qt::ShortcutFocusReason)
+                    beginEditing();
+                break;
+            }
+            case QEvent::ShortcutOverride: {
+                const auto* key = static_cast<QKeyEvent*>(event);
+                if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+                    event->accept();
+                    return true;
+                }
+                break;
+            }
+            case QEvent::KeyPress: {
+                const auto* key = static_cast<QKeyEvent*>(event);
+                if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+                    if (m_editing) {
+                        m_spinBox->interpretText();
+                        finishEditing();
+                        emit m_spinBox->editingFinished();
+                    }
+                    // Keep focus in browse mode, including key repeats. Native
+                    // Enter handling propagates to a dialog's default button.
+                    event->accept();
+                    return true;
+                }
+                if ((!key->text().isEmpty() && key->text().at(0).isPrint())
+                    || key->matches(QKeySequence::Paste) || key->matches(QKeySequence::Cut)
+                    || key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo)
+                    || key->matches(QKeySequence::SelectAll)
+                    || key->key() == Qt::Key_Backspace || key->key() == Qt::Key_Delete
+                    || key->key() == Qt::Key_Left || key->key() == Qt::Key_Right
+                    || key->key() == Qt::Key_Home || key->key() == Qt::Key_End)
+                    beginEditing();
+                break;
+            }
+            case QEvent::InputMethod:
+            case QEvent::ContextMenu:
+                beginEditing();
+                break;
+            case QEvent::FontChange:
+            case QEvent::ApplicationFontChange:
+            case QEvent::StyleChange:
+            case QEvent::LanguageChange:
+            case QEvent::LocaleChange:
+            case QEvent::ScreenChangeInternal:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+            case QEvent::DevicePixelRatioChange:
+#endif
+            case QEvent::FocusOut:
+            case QEvent::Hide:
+            case QEvent::EnabledChange:
+            case QEvent::Show:
+                queueUpdate();
+                break;
+            case QEvent::Paint:
+                // Programmatic refreshes can block the editor's text signals.
+                checkText();
+                break;
+            default:
+                break;
+        }
+        return false;
+    }
+
+  private:
+    bool isArrow(QObject* watched, const QPoint& position) const
+    {
+        if (watched != m_spinBox) return false;
+        QStyleOptionSpinBox option;
+        option.initFrom(m_spinBox);
+        option.frame = m_spinBox->hasFrame();
+        option.buttonSymbols = m_spinBox->buttonSymbols();
+        option.subControls = QStyle::SC_SpinBoxFrame | QStyle::SC_SpinBoxEditField
+                             | QStyle::SC_SpinBoxUp | QStyle::SC_SpinBoxDown;
+        const auto control = m_spinBox->style()->hitTestComplexControl(
+          QStyle::CC_SpinBox, &option, position, m_spinBox);
+        return control == QStyle::SC_SpinBoxUp || control == QStyle::SC_SpinBoxDown;
+    }
+
+    bool beginEditing()
+    {
+        if (m_editing || !m_spinBox->isEnabled() || m_spinBox->isReadOnly()) return false;
+        m_editing = true;
+        updatePresentation();
+        m_spinBox->selectAll();
+        return true;
+    }
+
+    void finishEditing()
+    {
+        if (!m_editing) return;
+        m_editing = false;
+        updatePresentation();
+        m_editor->deselect();
+        m_editor->setCursorPosition(0);
+        queueUpdate();
+    }
+
+    void updatePresentation()
+    {
+        // Scientific readouts use this same state, independent of focus gained
+        // by stepping. Change it only before editing or after native commit.
+        m_spinBox->setProperty("numericEditing", m_editing);
+        m_spinBox->setButtonSymbols(m_editing ? QAbstractSpinBox::NoButtons
+                                            : QAbstractSpinBox::UpDownArrows);
+        m_spinBox->style()->unpolish(m_spinBox);
+        m_spinBox->style()->polish(m_spinBox);
+        m_spinBox->update();
+    }
+
+    void checkText()
+    {
+        if (!m_editing && m_editor->displayText() != m_displayText)
+            queueUpdate();
+    }
+
+    void queueUpdate()
+    {
+        if (m_updatePending) return;
+        m_updatePending = true;
+        // Let commits, scientific readout changes and font/style events finish.
+        // Never change geometry from a paint event.
+        QTimer::singleShot(0, this, [this] {
+            // Also finish after focus loss/hiding when editingFinished was
+            // blocked. Qt has committed by the time this callback runs.
+            if ((!m_spinBox->hasFocus() && !m_editor->hasFocus())
+                || !m_spinBox->isVisible() || !m_spinBox->isEnabled())
+                finishEditing();
+            updateSize();
+            m_updatePending = false;
+        });
+    }
+
+    void updateSize()
+    {
+        // Keep the last fitted readout while editing, even with hidden arrows.
+        // Font changes still remeasure that readout, not the expanded edit text.
+        if (!m_editing) m_displayText = m_editor->displayText();
+        const QFontMetricsF metrics(m_editor->font());
+        const int textWidth = qCeil(metrics.horizontalAdvance(m_displayText)) + 1;
+        // Qt reserves the 20 px button column separately from CSS padding.
+        // Add left padding, the right gap, buttons, borders and text margins
+        // once each. Height includes 3 px vertical padding and a 1 px border.
+        const QSize size(textWidth + 6 + 4 + 20 + 2 + 4, qMax(28, qCeil(metrics.height()) + 8));
+        if (m_spinBox->minimumSize() != size || m_spinBox->maximumSize() != size)
+            m_spinBox->setFixedSize(size);
+    }
+
+    QAbstractSpinBox* m_spinBox;
+    QLineEdit* m_editor;
+    QString m_displayText;
+    bool m_editing = false;
+    bool m_updatePending = false;
+};
+
+void initializeSpinBox(QAbstractSpinBox* spinBox)
+{
+    if (!spinBox || spinBox->property("spinBoxPresentationInstalled").toBool()) return;
+    auto* editor = spinBox->findChild<QLineEdit*>();
+    if (!editor) return;
+    spinBox->setProperty("spinBoxPresentationInstalled", true);
+    new SpinBoxPresentation(spinBox, editor);
+}
 
 class WelcomeMark : public QWidget
 {
@@ -204,7 +424,7 @@ void compactToolbarLayout(QLayout* layout)
         }
         auto* widget = item->widget();
         if (!widget) continue;
-        if (qobject_cast<QComboBox*>(widget) || qobject_cast<QAbstractSpinBox*>(widget)
+        if (qobject_cast<QComboBox*>(widget)
             || qobject_cast<QAbstractButton*>(widget) || qobject_cast<QSlider*>(widget))
             widget->setFixedHeight(28);
         if (widget->layout()) compactToolbarLayout(widget->layout());
@@ -232,6 +452,7 @@ class PreviewControls : public QScrollArea
         // widgets or the private layouts of combo popups.
         compactToolbarLayout(controls);
         setWidget(content);
+        applySpinBoxPresentation(content);
         content->installEventFilter(this);
         connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this,
                 [this](int, int) { updateHeight(); });
@@ -266,6 +487,14 @@ class PreviewControls : public QScrollArea
 };
 
 } // namespace
+
+void applySpinBoxPresentation(QWidget* root)
+{
+    if (!root) return;
+    initializeSpinBox(qobject_cast<QAbstractSpinBox*>(root));
+    for (auto* spinBox : root->findChildren<QAbstractSpinBox*>())
+        initializeSpinBox(spinBox);
+}
 
 QWidget* createWelcomePage(QAction* openAction, QWidget* parent)
 {

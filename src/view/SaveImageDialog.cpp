@@ -1,6 +1,7 @@
 #include "SaveImageDialog.h"
 #include "ui_SaveImageDialog.h"
 #include "ViewerIcons.h"
+#include "WorkspaceWidgets.h"
 
 #include <model/framebuffer/FramebufferModel.h>
 #include <QCheckBox>
@@ -501,9 +502,15 @@ void SaveImageDialog::setupOptions()
 
 void SaveImageDialog::setupPresentation()
 {
+    applySpinBoxPresentation(this);
     for (auto* form : findChildren<QFormLayout*>()) {
         form->setHorizontalSpacing(6);
         form->setVerticalSpacing(8);
+        for (int i = 0; i < form->count(); ++i) {
+            auto* field = form->itemAt(i)->widget();
+            if (qobject_cast<QAbstractSpinBox*>(field))
+                form->setAlignment(field, Qt::AlignLeft | Qt::AlignVCenter);
+        }
     }
     const auto labels = findChildren<QLabel*>();
     for (auto* label : labels) {

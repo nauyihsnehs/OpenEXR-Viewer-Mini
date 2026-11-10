@@ -46,19 +46,15 @@
 #include "ScientificDoubleSpinBox.h"
 #include "ScalarMappingControls.h"
 
-#include <QAbstractSpinBox>
 #include <QToolButton>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QEvent>
-#include <QKeyEvent>
-#include <QLineEdit>
 #include <QPoint>
 #include <QPushButton>
 #include <QSlider>
 #include <QStyle>
 #include <QtGlobal>
-#include <QVariant>
 #include <QWidget>
 
 #include <algorithm>
@@ -179,13 +175,8 @@ FramebufferWidget::FramebufferWidget(Kind kind, QWidget* parent)
 
     applyComboBoxBehavior(this);
 
-    installCompactSpinBox(ui->sbExposure);
     ui->sbToneParam0->setToolbarCompact(true);
     ui->sbToneParam1->setToolbarCompact(true);
-    installCompactSpinBox(ui->sbToneParam0);
-    installCompactSpinBox(ui->sbToneParam1);
-    installCompactSpinBox(ui->sbToneParam2);
-    installCompactSpinBox(ui->sbToneParam3);
     updateToneMappingControls();
     setPreviewMode(m_previewMode);
 }
@@ -272,53 +263,6 @@ void FramebufferWidget::setPreviewMode(RGBFramebufferModel::PreviewMode mode)
 
     if (m_rgb) m_rgb->setPreviewMode(mode);
     updateFramebufferSummary();
-}
-
-void FramebufferWidget::setSpinBoxCompact(
-  QDoubleSpinBox* spinBox, bool compact)
-{
-    spinBox->setReadOnly(false);
-    spinBox->setFrame(true);
-    spinBox->setFixedSize(72, 28);
-    spinBox->setButtonSymbols(QAbstractSpinBox::UpDownArrows);
-    if (spinBox->property("compactValue") != QVariant(compact)) {
-        spinBox->setProperty("compactValue", compact);
-        spinBox->style()->unpolish(spinBox);
-        spinBox->style()->polish(spinBox);
-        spinBox->update();
-    }
-}
-
-void FramebufferWidget::installCompactSpinBox(QDoubleSpinBox* spinBox)
-{
-    spinBox->installEventFilter(this);
-
-    QLineEdit* editor = spinBox->findChild<QLineEdit*>();
-    if (editor) editor->installEventFilter(this);
-
-    setSpinBoxCompact(spinBox, true);
-}
-
-QDoubleSpinBox* FramebufferWidget::compactSpinBox(QObject* watched) const
-{
-    QWidget*        watchedWidget = qobject_cast<QWidget*>(watched);
-    QDoubleSpinBox* spinBoxes[]   = {
-      ui->sbExposure,
-      ui->sbToneParam0,
-      ui->sbToneParam1,
-      ui->sbToneParam2,
-      ui->sbToneParam3,
-    };
-
-    for (QDoubleSpinBox* spinBox : spinBoxes) {
-        if (
-          watched == spinBox
-          || (watchedWidget && spinBox->isAncestorOf(watchedWidget))) {
-            return spinBox;
-        }
-    }
-
-    return nullptr;
 }
 
 QDoubleSpinBox* FramebufferWidget::toneParamSpinBox(int index) const
@@ -496,8 +440,6 @@ void FramebufferWidget::updateToneMappingControls()
         ui->sbToneParam1->setScientificMode(clamp);
     }
     for (int i = 0; i < s_toneParamCount; ++i) m_toneParamControls[i].spinBox->setEnabled(true);
-    setSpinBoxCompact(ui->sbToneParam0, ui->sbToneParam0->property("compactValue").toBool());
-    setSpinBoxCompact(ui->sbToneParam1, ui->sbToneParam1->property("compactValue").toBool());
     const QString detail = ui->cbToneMappingMethod->currentData(Qt::ToolTipRole).toString();
     ui->cbToneMappingMethod->setToolTip(detail.isEmpty()
       ? ui->cbToneMappingMethod->currentText() : detail);
@@ -580,41 +522,6 @@ bool FramebufferWidget::eventFilter(QObject* watched, QEvent* event)
 
         if (event->type() == QEvent::Leave) {
             emit fileInfoHoverLeft();
-        }
-
-        return QWidget::eventFilter(watched, event);
-    }
-
-    QDoubleSpinBox* spinBox = compactSpinBox(watched);
-
-    if (!spinBox) {
-        return QWidget::eventFilter(watched, event);
-    }
-
-    if (watched == spinBox && event->type() == QEvent::FontChange)
-        setSpinBoxCompact(spinBox, spinBox->property("compactValue").toBool());
-
-    if (
-      event->type() == QEvent::MouseButtonPress
-      || event->type() == QEvent::FocusIn) {
-        setSpinBoxCompact(spinBox, false);
-    }
-
-    if (event->type() == QEvent::FocusOut) {
-        spinBox->interpretText();
-        setSpinBoxCompact(spinBox, true);
-    }
-
-    if (event->type() == QEvent::KeyPress) {
-        QKeyEvent* keyEvent  = static_cast<QKeyEvent*>(event);
-        const bool commitKey = keyEvent->key() == Qt::Key_Return
-                               || keyEvent->key() == Qt::Key_Enter;
-
-        if (commitKey) {
-            spinBox->interpretText();
-            spinBox->clearFocus();
-            setSpinBoxCompact(spinBox, true);
-            return true;
         }
     }
 

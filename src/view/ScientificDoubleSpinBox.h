@@ -2,7 +2,7 @@
 
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
-#include <QFocusEvent>
+#include <QDynamicPropertyChangeEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QSignalBlocker>
@@ -23,8 +23,6 @@ class ScientificDoubleSpinBox: public QDoubleSpinBox
         setSingleStep(0.01);
         setKeyboardTracking(false);
         setProperty("scientificRange", true);
-        setMinimumWidth(180);
-        setMaximumWidth(240);
         connect(lineEdit(), &QLineEdit::textEdited, this, [this] {
             m_textEdited = true;
         });
@@ -39,13 +37,7 @@ class ScientificDoubleSpinBox: public QDoubleSpinBox
     void setToolbarCompact(bool enabled)
     {
         m_toolbarCompact = enabled;
-        setProperty("toolbarCompact", enabled);
         m_textEdited = false;
-        m_editing = hasFocus();
-        if (enabled) {
-            setFixedSize(72, 28);
-            setButtonSymbols(QAbstractSpinBox::UpDownArrows);
-        }
         refreshDisplay();
     }
 
@@ -60,7 +52,7 @@ class ScientificDoubleSpinBox: public QDoubleSpinBox
     QString textFromValue(double value) const override
     {
         if (!property("scientificRange").toBool()) return QDoubleSpinBox::textFromValue(value);
-        const int precision = m_toolbarCompact && !m_editing
+        const int precision = m_toolbarCompact && !property("numericEditing").toBool()
           ? 6 : std::numeric_limits<double>::max_digits10;
         return locale().toString(value, 'g', precision);
     }
@@ -86,26 +78,19 @@ class ScientificDoubleSpinBox: public QDoubleSpinBox
         return validator.validate(text, position);
     }
 
-    void focusInEvent(QFocusEvent* event) override
+    bool event(QEvent* event) override
     {
-        if (m_toolbarCompact) {
-            m_editing = true;
-            m_textEdited = false;
-            refreshDisplay();
+        const bool handled = QDoubleSpinBox::event(event);
+        if (m_toolbarCompact && event->type() == QEvent::DynamicPropertyChange) {
+            const auto* change = static_cast<QDynamicPropertyChangeEvent*>(event);
+            if (change->propertyName() == "numericEditing") {
+                // The shared presentation helper changes back to browse only
+                // after Qt has interpreted any full-precision pending input.
+                m_textEdited = false;
+                refreshDisplay();
+            }
         }
-        QDoubleSpinBox::focusInEvent(event);
-    }
-
-    void focusOutEvent(QFocusEvent* event) override
-    {
-        // Let Qt commit real user edits while the full-precision text is still
-        // displayed. Only then return to the shortened readout.
-        QDoubleSpinBox::focusOutEvent(event);
-        if (m_toolbarCompact) {
-            m_editing = false;
-            m_textEdited = false;
-            refreshDisplay();
-        }
+        return handled;
     }
 
   private:
@@ -125,6 +110,5 @@ class ScientificDoubleSpinBox: public QDoubleSpinBox
     }
 
     bool m_toolbarCompact = false;
-    bool m_editing = false;
     bool m_textEdited = false;
 };

@@ -88,7 +88,7 @@ QPushButton:checked, QToolButton:checked, QPushButton:pressed, QToolButton:press
 }
 QPushButton:disabled, QToolButton:disabled { background: transparent; color: #989da6; }
 QPushButton:focus, QToolButton:focus, QComboBox:focus,
-QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {
+QLineEdit:focus {
     border: 1px solid #507aaa;
 }
 QWidget#customTitleBar QToolButton:focus { border: 1px solid #507aaa; }
@@ -157,19 +157,19 @@ QTreeView::item:selected { background: #dce7f4; color: #272b32; }
 QTreeView::item:focus { border: 1px solid #507aaa; }
 QHeaderView, QHeaderView::section { background: #ffffff; }
 QHeaderView::section { color: #687281; border: none; border-bottom: 1px solid #dce1e7; padding: 6px; }
-QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
+QComboBox, QLineEdit {
     background: #f3f5f8;
     border: 1px solid #dce1e7;
     border-radius: 6px;
     padding: 4px 8px;
     min-height: 20px;
 }
-QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover { border-color: #687281; }
-QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabled { color: #989da6; }
+QComboBox:hover, QLineEdit:hover { border-color: #687281; }
+QComboBox:disabled, QLineEdit:disabled { color: #989da6; }
 QComboBox QAbstractItemView { background: #ffffff; border: 1px solid #dce1e7; padding: 4px; }
 QScrollArea#previewControlsScroll, QWidget#previewControls { background: #ffffff; border: none; }
 QWidget#previewControls QLabel, QWidget#previewControls QWidget { background: transparent; }
-QWidget#previewControls QComboBox, QWidget#previewControls QDoubleSpinBox,
+QWidget#previewControls QComboBox,
 QWidget#previewControls QPushButton { background: #f3f5f8; }
 QWidget#previewControls QPushButton:hover { background: #e8edf3; }
 QWidget#previewControls QPushButton:checked { background: #dce7f4; }
@@ -213,27 +213,38 @@ QComboBox::down-arrow:disabled { image: url(:/light_flat/icons/chevron-down-disa
 QComboBox::drop-down:hover { background: #e8edf3; }
 QComboBox::drop-down:on, QComboBox::drop-down:pressed { background: #dce7f4; }
 QComboBox::drop-down:disabled { background: transparent; }
-QSpinBox, QDoubleSpinBox { padding-right: 24px; }
-QSpinBox::up-button, QDoubleSpinBox::up-button {
-    subcontrol-origin: border;
-    subcontrol-position: top right;
-    width: 18px;
-    height: 14px;
-    margin-top: 2px;
-    margin-right: 2px;
-    border: none;
+/* Qt reserves the button column; right padding is only the gap before it. */
+QSpinBox, QDoubleSpinBox {
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 4px;
+    padding: 3px 4px 3px 6px;
+    min-height: 0;
+}
+QSpinBox[numericEditing="false"]:hover:enabled, QDoubleSpinBox[numericEditing="false"]:hover:enabled,
+QWidget#previewControls QSpinBox[numericEditing="false"]:hover:enabled,
+QWidget#previewControls QDoubleSpinBox[numericEditing="false"]:hover:enabled { background: #e8edf3; }
+QSpinBox[numericEditing="true"], QDoubleSpinBox[numericEditing="true"],
+QWidget#previewControls QSpinBox[numericEditing="true"],
+QWidget#previewControls QDoubleSpinBox[numericEditing="true"] {
+    background: #f3f5f8;
+    border-color: #507aaa;
+}
+QSpinBox:disabled, QDoubleSpinBox:disabled { color: #989da6; }
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 20px;
+    border: none;
+    border-top-right-radius: 3px;
     background: transparent;
 }
 QSpinBox::down-button, QDoubleSpinBox::down-button {
-    subcontrol-origin: border;
+    subcontrol-origin: padding;
     subcontrol-position: bottom right;
-    width: 18px;
-    height: 14px;
-    margin-bottom: 2px;
-    margin-right: 2px;
+    width: 20px;
     border: none;
-    border-radius: 4px;
+    border-bottom-right-radius: 3px;
     background: transparent;
 }
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(:/light_flat/icons/chevron-up.svg); width: 8px; height: 8px; }
@@ -250,7 +261,6 @@ QSpinBox::up-button:disabled, QSpinBox::down-button:disabled,
 QSpinBox::up-button:off, QSpinBox::down-button:off,
 QDoubleSpinBox::up-button:disabled, QDoubleSpinBox::down-button:disabled,
 QDoubleSpinBox::up-button:off, QDoubleSpinBox::down-button:off { background: transparent; }
-QDoubleSpinBox[compactValue="true"] { padding-right: 24px; }
 QWidget#previewControlsViewport { background: #ffffff; }
 QWidget#minimalImageFooter, QLabel#minimalImageInfo, QLabel#minimalPixelInfo {
     color: #687281;
@@ -259,7 +269,6 @@ QWidget#minimalImageFooter, QLabel#minimalImageInfo, QLabel#minimalPixelInfo {
 
 /* Compact parameter rows: scoped to the preview toolbar, not dialogs or Inspector. */
 QWidget#previewControls QComboBox,
-QWidget#previewControls QDoubleSpinBox,
 QWidget#previewControls QPushButton,
 QWidget#previewControls QToolButton {
     min-height: 20px;
@@ -269,9 +278,6 @@ QWidget#previewControls QToolButton {
     background: #f3f5f8;
 }
 QWidget#previewControls QComboBox { padding-right: 28px; }
-QWidget#previewControls QDoubleSpinBox { padding-left: 4px; padding-right: 20px; }
-QWidget#previewControls QDoubleSpinBox::up-button,
-QWidget#previewControls QDoubleSpinBox::down-button { width: 14px; height: 12px; }
 QWidget#previewControls QPushButton:hover,
 QWidget#previewControls QToolButton:hover { background: #e8edf3; }
 QWidget#previewControls QPushButton:checked,

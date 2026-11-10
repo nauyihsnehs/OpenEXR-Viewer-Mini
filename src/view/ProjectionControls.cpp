@@ -1,4 +1,5 @@
 #include "ProjectionControls.h"
+#include "WorkspaceWidgets.h"
 #include <model/framebuffer/FramebufferModel.h>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -63,6 +64,7 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     m_yaw->setKeyboardTracking(false);
     m_yaw->setAccessibleName(tr("Horizontal Rotation (Yaw)"));
     m_yaw->setToolTip(tr("Horizontal rotation. 0° faces +Z; positive yaw turns toward +X, matching a rightward view drag."));
+    applySpinBoxPresentation(m_yaw);
     auto* label = new QLabel(tr("Yaw"), this);
     label->setBuddy(m_yaw);
     m_slider = new QSlider(Qt::Horizontal, this);
@@ -127,6 +129,13 @@ void ProjectionControls::hideEvent(QHideEvent* event)
 {
     endInteraction();
     QWidget::hideEvent(event);
+}
+
+bool ProjectionControls::event(QEvent* event)
+{
+    const bool handled = QWidget::event(event);
+    if (event->type() == QEvent::LayoutRequest) emit presentationChanged();
+    return handled;
 }
 
 bool ProjectionControls::eventFilter(QObject* watched, QEvent* event)

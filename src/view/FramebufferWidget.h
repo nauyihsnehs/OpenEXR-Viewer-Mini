@@ -108,9 +108,6 @@ class FramebufferWidget: public QWidget
     };
 
     void            setExposure(double value);
-    void            setSpinBoxCompact(QDoubleSpinBox* spinBox, bool compact);
-    void            installCompactSpinBox(QDoubleSpinBox* spinBox);
-    QDoubleSpinBox* compactSpinBox(QObject* watched) const;
     void            updateToneMappingControls();
     void            configureToneParam(
       int            index,

@@ -52,6 +52,24 @@ state; there are no saved projects, recent-files menu, sequence playback or stdi
 
 Projection gestures override pan/zoom as described below. Numeric fields accept
 scientific notation where appropriate; Enter or leaving the field commits edits.
+
+Numeric controls in the viewer and Export normally show a borderless value with
+up/down arrows. Clicking or holding an arrow steps the value without entering
+edit mode. Click the number, focus it with Tab, or start typing to edit; the
+numeric part is selected, a border appears, and the arrows disappear. Enter or
+leaving the field commits and returns to browse mode. Enter keeps keyboard focus
+on the value and does not activate Export. Existing live updates and Esc
+shortcuts are unchanged.
+
+Browse width fits the displayed text, including signs, decimals and units, with
+left-aligned text and a common height. Editing keeps that outer size and gives
+the arrow space to the text. Long input scrolls horizontally without reducing
+precision. Scientific toolbar values expand from a short readout to full
+precision only in edit mode. After committing, the control fits its final
+readout again. Font and display-scale changes remeasure the text; while editing,
+they use the readout from before the edit instead of the full-precision input.
+Narrow preview toolbars keep their existing horizontal scrolling.
+
 **View > Theme** selects Light/Dark; **View > Show** controls Inspector and advanced views.
 
 Minimal view keeps the image and compact footer. Wheel zoom scales the image and
