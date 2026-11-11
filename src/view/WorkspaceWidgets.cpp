@@ -228,7 +228,7 @@ class SpinBoxPresentation : public QObject
         // Keep the last fitted readout while editing, even with hidden arrows.
         // Font changes still remeasure that readout, not the expanded edit text.
         if (!m_editing) m_displayText = m_editor->displayText();
-        const QFontMetricsF metrics(m_editor->font());
+        const QFontMetricsF metrics(m_editor->font(), m_editor);
         const int textWidth = qCeil(metrics.horizontalAdvance(m_displayText)) + 1;
         // Qt reserves the 20 px button column separately from CSS padding.
         // Add left padding, the right gap, buttons, borders and text margins

@@ -16,5 +16,9 @@
         <file>light_flat/icons/chevron-up-disabled.svg</file>
         <file>light_flat/icons/chevron-down.svg</file>
         <file>light_flat/icons/chevron-down-disabled.svg</file>
+        <file>dark_flat/icons/dropdown.svg</file>
+        <file>dark_flat/icons/dropdown-disabled.svg</file>
+        <file>light_flat/icons/dropdown.svg</file>
+        <file>light_flat/icons/dropdown-disabled.svg</file>
     </qresource>
 </RCC>

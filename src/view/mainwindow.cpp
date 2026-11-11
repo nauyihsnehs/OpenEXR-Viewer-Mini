@@ -58,7 +58,6 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
-#include <QIcon>
 #include <QMessageBox>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -67,9 +66,6 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QImage>
-#include <QPainter>
-#include <QPen>
-#include <QPixmap>
 #include <QPushButton>
 #include <QProcess>
 #include <QResizeEvent>
@@ -143,57 +139,6 @@ conflictChoice(QWidget* parent, const QStringList& paths)
     }
 
     return ImageSave::ConflictCancel;
-}
-
-
-enum TitleButtonIcon
-{
-    TitleButtonMinimize,
-    TitleButtonMaximize,
-    TitleButtonRestore,
-    TitleButtonClose
-};
-
-
-static QIcon titleButtonIcon(TitleButtonIcon icon, const QColor& color)
-{
-    QPixmap pixmap(32, 32);
-    pixmap.fill(Qt::transparent);
-
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-
-    QPen pen(color, 2);
-    pen.setCapStyle(Qt::RoundCap);
-    pen.setJoinStyle(Qt::RoundJoin);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-
-    switch (icon) {
-        case TitleButtonMinimize:
-            painter.drawLine(9, 20, 23, 20);
-            break;
-
-        case TitleButtonMaximize:
-            painter.drawRect(10, 10, 12, 12);
-            break;
-
-        case TitleButtonRestore:
-            painter.drawRect(12, 9, 10, 10);
-            painter.drawRect(9, 13, 10, 10);
-            break;
-
-        case TitleButtonClose:
-            painter.drawLine(10, 10, 22, 22);
-            painter.drawLine(22, 10, 10, 22);
-            break;
-    }
-
-    QIcon result;
-    result.addPixmap(pixmap, QIcon::Normal, QIcon::Off);
-    result.addPixmap(pixmap, QIcon::Active, QIcon::Off);
-
-    return result;
 }
 
 
@@ -642,8 +587,10 @@ void MainWindow::setupTitleBar()
     m_closeButton->setAutoRaise(true);
     m_closeButton->setToolTip(tr("Close"));
     m_closeButton->setFixedSize(46, 36);
-    for (QToolButton* button : {m_minimizeButton, m_maximizeButton, m_closeButton})
+    for (QToolButton* button : {m_minimizeButton, m_maximizeButton, m_closeButton}) {
+        button->setIconSize(QSize(16, 16));
         button->setFocusPolicy(Qt::NoFocus);
+    }
 
     connect(
       m_minimizeButton,
@@ -877,12 +824,12 @@ void MainWindow::updateTitleBarButtons()
                                ? QColor(32, 35, 40)
                                : QColor(214, 214, 214);
 
-    const TitleButtonIcon maximizeIcon
-      = isMaximized() ? TitleButtonRestore : TitleButtonMaximize;
+    const auto maximizeIcon
+      = isMaximized() ? ViewerIcons::WindowRestore : ViewerIcons::WindowMaximize;
 
-    m_minimizeButton->setIcon(titleButtonIcon(TitleButtonMinimize, iconColor));
-    m_maximizeButton->setIcon(titleButtonIcon(maximizeIcon, iconColor));
-    m_closeButton->setIcon(titleButtonIcon(TitleButtonClose, iconColor));
+    m_minimizeButton->setIcon(ViewerIcons::icon(ViewerIcons::WindowMinimize, iconColor));
+    m_maximizeButton->setIcon(ViewerIcons::icon(maximizeIcon, iconColor));
+    m_closeButton->setIcon(ViewerIcons::icon(ViewerIcons::WindowClose, iconColor));
     m_maximizeButton->setToolTip(
       isMaximized() ? tr("Restore") : tr("Maximize"));
 }

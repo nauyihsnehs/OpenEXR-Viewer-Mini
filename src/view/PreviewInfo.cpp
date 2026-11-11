@@ -1,14 +1,14 @@
 #include "PreviewInfo.h"
+#include "ViewerIcons.h"
 #include <model/framebuffer/FramebufferModel.h>
 #include <QPainter>
-#include <QPainterPath>
 #include <QStringList>
 #include <QPalette>
 #include <QSignalBlocker>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
 #include <QEvent>
-#include <QFontMetrics>
+#include <QFontMetricsF>
 #include <QHideEvent>
 #include <QResizeEvent>
 #include <cmath>
@@ -54,16 +54,8 @@ void CropIndicator::setModel(const FramebufferModel* model)
 void CropIndicator::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(palette().color(QPalette::WindowText), 1.4));
-    QPainterPath path;
-    path.moveTo(4., 1.);
-    path.lineTo(4., 12.);
-    path.lineTo(15., 12.);
-    path.moveTo(1., 4.);
-    path.lineTo(12., 4.);
-    path.lineTo(12., 15.);
-    painter.drawPath(path);
+    ViewerIcons::icon(ViewerIcons::Crop).paint(&painter, rect(), Qt::AlignCenter,
+      isEnabled() ? QIcon::Normal : QIcon::Disabled);
 }
 
 NonFiniteIndicator::NonFiniteIndicator(QWidget* parent) : QToolButton(parent)
@@ -160,22 +152,13 @@ void NonFiniteIndicator::paintEvent(QPaintEvent*)
     option.icon = QIcon();
     QStylePainter painter(this);
     painter.drawComplexControl(QStyle::CC_ToolButton, option);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.translate((width() - 18.) / 2., (height() - 18.) / 2.);
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
     const QColor gray = dark ? QColor(116, 123, 133) : QColor(139, 145, 154);
     const QColor color = m_state == NonFinite ? QColor(220, 62, 62) : gray;
-    painter.setPen(QPen(color, 1.3));
-    painter.setBrush(Qt::NoBrush);
-    if (m_state != Unknown) painter.setBrush(color);
-    painter.drawEllipse(QRectF(3, 3, 12, 12));
-    if (m_state == NonFinite) {
-        QPen mark(Qt::white, 1.5);
-        mark.setCapStyle(Qt::RoundCap);
-        painter.setPen(mark);
-        painter.drawLine(QPointF(9, 6), QPointF(9, 9.5));
-        painter.drawPoint(QPointF(9, 12));
-    }
+    const auto kind = m_state == NonFinite ? ViewerIcons::SamplesNonFinite
+      : m_state == Finite ? ViewerIcons::SamplesFinite : ViewerIcons::SamplesUnknown;
+    ViewerIcons::icon(kind, color).paint(&painter,
+      QRect((width() - 18) / 2, (height() - 18) / 2, 18, 18));
 }
 
 PixelReadoutLabel::PixelReadoutLabel(QWidget* parent) : QLabel(parent)
@@ -236,19 +219,23 @@ void PixelReadoutLabel::paintEvent(QPaintEvent* event)
     const QFont regular = font();
     QFont bold = regular;
     bold.setBold(true);
-    const QFontMetrics normalMetrics(regular), boldMetrics(bold);
-    const auto textWidth = [&](const QString& text) {
+    const QFontMetricsF normalMetrics(regular, this), boldMetrics(bold, this);
+    const auto textAdvance = [&](const QString& text) {
         return qMax(normalMetrics.horizontalAdvance(text), boldMetrics.horizontalAdvance(text));
     };
-    int digitWidth = 0;
-    for (int digit = 0; digit < 10; ++digit) digitWidth = qMax(digitWidth, textWidth(QString::number(digit)));
-    const int valueWidth = qMax(9 * digitWidth + textWidth(QStringLiteral("-.")), textWidth(QStringLiteral("-9.99e-99"))) + 2;
+    const auto textWidth = [&](const QString& text) {
+        return qCeil(textAdvance(text)) + 2;
+    };
+    qreal digitWidth = 0.;
+    for (int digit = 0; digit < 10; ++digit) digitWidth = qMax(digitWidth, textAdvance(QString::number(digit)));
+    const int valueWidth = qCeil(qMax(9 * digitWidth + textAdvance(QStringLiteral("-.")),
+                                    textAdvance(QStringLiteral("-9.99e-99")))) + 2;
     const int gap = 12;
     const QRect source = m_model ? m_model->getDataWindow() : QRect();
     const auto coordinateWidth = [&](int low, int high) {
         int width = qMax(textWidth(QString::number(low)), textWidth(QString::number(high)));
         if (m_sample.interpolated) width = qMax(width, textWidth(QStringLiteral("-9.9999e+09")));
-        return width + 2;
+        return width;
     };
     const int xWidth = coordinateWidth(source.left(), source.right());
     const int yWidth = coordinateWidth(source.top(), source.bottom());
@@ -273,7 +260,7 @@ void PixelReadoutLabel::paintEvent(QPaintEvent* event)
         painter.setPen(color);
         const QRect cell(left, contentsRect().top(), width, contentsRect().height());
         painter.setClipRect(cell, Qt::IntersectClip);
-        painter.drawText(cell,
+        painter.drawText(cell.adjusted(1, 0, -1, 0),
                          Qt::AlignRight | Qt::AlignVCenter | Qt::TextSingleLine, text);
         painter.restore();
         left += width;

@@ -52,6 +52,7 @@ class ScaleWidget: public QWidget
     void setColormap(ColormapModule::Map map);
 
   protected:
+    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* e) override;
 
   private:

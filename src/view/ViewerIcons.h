@@ -9,7 +9,9 @@ class QAbstractButton;
 namespace ViewerIcons {
 enum Kind { Open, Export, Exposure, ToneMapping, ScalarMapping, Inspector,
             AutoRange, ColorScale, Hdr, File, Part, Layer, Group, Channel,
-            Preview, Stereo, Search, Copy, Close, Crop, Mask };
+            Preview, Stereo, Search, Copy, Close, Crop, Mask, ProjectionReset,
+            SamplesUnknown, SamplesFinite, SamplesNonFinite,
+            WindowMinimize, WindowMaximize, WindowRestore, WindowClose };
 
 // An explicit ink color lets custom delegates match their row palette.
 // Otherwise the current application palette is read on every paint.

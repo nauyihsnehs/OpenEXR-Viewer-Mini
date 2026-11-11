@@ -1,5 +1,6 @@
 #include "ProjectionControls.h"
 #include "WorkspaceWidgets.h"
+#include "ViewerIcons.h"
 #include <model/framebuffer/FramebufferModel.h>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -32,18 +33,9 @@ public:
         option.text.clear(); option.icon = QIcon();
         QStylePainter painter(this);
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.translate((width() - 16.) / 2., (height() - 16.) / 2.);
-        QPen pen(option.palette.color(isEnabled() ? QPalette::Active : QPalette::Disabled,
-                                       QPalette::ButtonText), 1.4);
-        pen.setCapStyle(Qt::RoundCap); pen.setJoinStyle(Qt::RoundJoin);
-        painter.setPen(pen); painter.setBrush(Qt::NoBrush);
-        painter.drawArc(QRectF(2., 2., 12., 12.), 35 * 16, -295 * 16);
-        painter.drawLine(QPointF(13., 1.), QPointF(13., 5.));
-        painter.drawLine(QPointF(13., 5.), QPointF(9., 5.));
-        painter.drawLine(QPointF(8., 11.), QPointF(8., 5.));
-        painter.drawLine(QPointF(8., 5.), QPointF(6., 7.));
-        painter.drawLine(QPointF(8., 5.), QPointF(10., 7.));
+        ViewerIcons::icon(ViewerIcons::ProjectionReset).paint(&painter,
+          QRect((width() - 16) / 2, (height() - 16) / 2, 16, 16), Qt::AlignCenter,
+          isEnabled() ? QIcon::Normal : QIcon::Disabled);
     }
 };
 }
@@ -72,6 +64,7 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     m_slider->setRange(-1800, 1800);
     m_slider->setSingleStep(10); m_slider->setPageStep(150);
     m_slider->setMinimumWidth(64);
+    m_slider->setMaximumWidth(180); // Match the exposure slider's width limit.
     m_slider->setFocusPolicy(Qt::StrongFocus);
     m_slider->setAccessibleName(m_yaw->accessibleName());
     m_slider->setToolTip(m_yaw->toolTip());
@@ -83,6 +76,7 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     m_angles->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     row->addWidget(m_reset); row->addWidget(label); row->addWidget(m_yaw);
     row->addWidget(m_slider, 1);
+    row->addStretch();
     items->addLayout(row); items->addWidget(m_angles);
     connect(m_yaw, static_cast<void(QDoubleSpinBox::*)(double)>(&QDoubleSpinBox::valueChanged),
       this, &ProjectionControls::setYaw);

@@ -7,11 +7,13 @@
 #include "ViewerIcons.h"
 
 #include <QComboBox>
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QtMath>
 
 #include <algorithm>
 #include <cmath>
@@ -30,8 +32,8 @@ class SourceLabel: public QLabel
 
     QSize sizeHint() const override
     {
-        const QSize hint = QLabel::sizeHint();
-        return QSize(std::min(96, hint.width()), 28);
+        const QFontMetricsF metrics(font(), this);
+        return QSize(qMin(96, qCeil(metrics.horizontalAdvance(text())) + 2), 28);
     }
 
     QSize minimumSizeHint() const override { return sizeHint(); }
@@ -42,8 +44,10 @@ class SourceLabel: public QLabel
         QPainter painter(this);
         painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
                                        QPalette::WindowText));
-        painter.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter,
-          fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()));
+        const QFontMetricsF metrics(font(), this);
+        const QRect area = contentsRect().adjusted(1, 0, -1, 0);
+        painter.drawText(area, Qt::AlignLeft | Qt::AlignVCenter,
+          metrics.elidedText(text(), Qt::ElideRight, qMax(0, area.width())));
     }
 };
 }

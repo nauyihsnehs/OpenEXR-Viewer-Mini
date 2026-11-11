@@ -72,6 +72,16 @@ Narrow preview toolbars keep their existing horizontal scrolling.
 
 **View > Theme** selects Light/Dark; **View > Show** controls Inspector and advanced views.
 
+UI text follows the system font and display scaling, including color-scale
+labels. Section headings, the welcome title and monospaced metadata retain their
+distinct roles. Secondary descriptions use opaque theme colors; disabled
+controls remain visually separate. Title-bar, toolbar and footer icons are drawn
+as vectors at the requested display resolution, with thin straight strokes
+aligned to the device pixel grid. Spin arrows and dropdown arrows use geometry
+designed for their respective sizes. Theme and screen changes redraw the UI;
+image zoom does not scale its text or icons. Curves, diagonals and text retain
+normal antialiasing, so their appearance can differ between display scale factors.
+
 Minimal view keeps the image and compact footer. Wheel zoom scales the image and
 window within the available screen. Returning restores the workspace and view.
 Linux/macOS retain native window decorations and global menus; window placement can differ,

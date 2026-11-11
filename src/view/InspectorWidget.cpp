@@ -9,6 +9,7 @@
 #include <QClipboard>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
@@ -28,6 +29,7 @@
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QStyleOptionToolButton>
+#include <QtMath>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -306,7 +308,8 @@ class LayerDelegate : public QStyledItemDelegate
     using QStyledItemDelegate::QStyledItemDelegate;
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
     {
-        return QSize(100, qMax(28, option.fontMetrics.height() + 8));
+        const QFontMetricsF metrics(option.font, option.widget);
+        return QSize(100, qMax(28, qCeil(metrics.height()) + 8));
     }
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override
@@ -337,19 +340,22 @@ class LayerDelegate : public QStyledItemDelegate
         area.adjust(0, 0, -24, 0);
         if (preview) ViewerIcons::icon(preview == 2 ? ViewerIcons::Stereo : ViewerIcons::Preview, color)
           .paint(painter, previewArea, Qt::AlignCenter, mode);
-        const QFontMetrics metrics(styled.font);
+        const QFontMetricsF metrics(styled.font, painter->device());
         const int available = qMax(0, area.width());
         const int detailWidth = description.isEmpty() ? 0
-          : qMin(available / 2, metrics.horizontalAdvance(description));
+          : qMin(available / 2, qCeil(metrics.horizontalAdvance(description)) + 2);
         const int nameWidth = qMax(0, available - detailWidth - (detailWidth ? 12 : 0));
         painter->setPen(color);
-        painter->drawText(QRect(area.left(), area.top(), nameWidth, area.height()),
+        painter->drawText(QRect(area.left() + 1, area.top(), qMax(0, nameWidth - 2), area.height()),
           Qt::AlignLeft | Qt::AlignVCenter,
-          metrics.elidedText(name, Qt::ElideRight, nameWidth));
-        color.setAlpha(170);
+          metrics.elidedText(name, Qt::ElideRight, qMax(0, nameWidth - 2)));
+        if (group != QPalette::Disabled)
+            color = QColor(styled.palette.color(QPalette::Base).lightness() < 128
+              ? "#a1a8b3" : "#687281");
         painter->setPen(color);
-        painter->drawText(QRect(area.right() - detailWidth + 1, area.y(), detailWidth, area.height()),
-          Qt::AlignRight | Qt::AlignVCenter, metrics.elidedText(description, Qt::ElideRight, detailWidth));
+        painter->drawText(QRect(area.right() - detailWidth + 2, area.y(), qMax(0, detailWidth - 2), area.height()),
+          Qt::AlignRight | Qt::AlignVCenter,
+          metrics.elidedText(description, Qt::ElideRight, qMax(0, detailWidth - 2)));
         painter->restore();
     }
 };
@@ -370,9 +376,10 @@ class FileButton : public QToolButton
         painter.setPen(palette().color(QPalette::ButtonText));
         icon().paint(&painter, QRect(6, (height() - 16) / 2, 16, 16), Qt::AlignCenter,
                      isEnabled() ? QIcon::Normal : QIcon::Disabled);
-        const QRect area = rect().adjusted(28, 0, -6, 0);
+        const QRect area = rect().adjusted(29, 0, -7, 0);
+        const QFontMetricsF metrics(font(), this);
         painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft,
-          fontMetrics().elidedText(text(), Qt::ElideMiddle, qMax(0, area.width())));
+          metrics.elidedText(text(), Qt::ElideMiddle, qMax(0, area.width())));
     }
 };
 }

@@ -33,6 +33,9 @@
 #include "ScaleWidget.h"
 
 #include <QPainter>
+#include <QEvent>
+#include <QFontMetricsF>
+#include <QtMath>
 #include <model/framebuffer/ToneMapping.h>
 
 ScaleWidget::ScaleWidget(QWidget* parent)
@@ -44,23 +47,32 @@ ScaleWidget::ScaleWidget(QWidget* parent)
 
 QSize ScaleWidget::minimumSizeHint() const
 {
-    return QSize(100, 100);
+    return sizeHint();
 }
 
 QSize ScaleWidget::sizeHint() const
 {
-    return QSize(100, 100);
+    const QFontMetricsF metrics(font(), this);
+    qreal textWidth = 0.;
+    for (int i = 0; i < 5; ++i) {
+        const double a = i / 4.;
+        textWidth = qMax(textWidth, metrics.horizontalAdvance(QString::number((1. - a) * m_max + a * m_min)));
+    }
+    return QSize(qMax(100, 45 + qCeil(textWidth) + 3),
+                 qMax(100, 5 * (qCeil(metrics.height()) + 2) + 8));
 }
 
 void ScaleWidget::setMin(double value)
 {
     m_min = value;
+    updateGeometry();
     update();
 }
 
 void ScaleWidget::setMax(double value)
 {
     m_max = value;
+    updateGeometry();
     update();
 }
 
@@ -71,16 +83,38 @@ void ScaleWidget::setColormap(ColormapModule::Map map)
     update();
 }
 
+bool ScaleWidget::event(QEvent* event)
+{
+    const bool handled = QWidget::event(event);
+    switch (event->type()) {
+        case QEvent::FontChange:
+        case QEvent::ApplicationFontChange:
+        case QEvent::StyleChange:
+        case QEvent::ScreenChangeInternal:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        case QEvent::DevicePixelRatioChange:
+#endif
+            updateGeometry();
+            update();
+            break;
+        default:
+            break;
+    }
+    return handled;
+}
+
 void ScaleWidget::paintEvent(QPaintEvent* e)
 {
     QWidget::paintEvent(e);
 
     QPainter painter(this);
+    const QFontMetricsF metrics(font(), this);
+    const int textHeight = qCeil(metrics.height()) + 2;
 
     const int barWidth    = 30;
     const int left_margin = 5;
 
-    const int topBottom_margins = 10;
+    const int topBottom_margins = qMax(10, (textHeight + 1) / 2 + 1);
 
     const int start_y = topBottom_margins;
     const int end_y   = height() - topBottom_margins;
@@ -107,11 +141,6 @@ void ScaleWidget::paintEvent(QPaintEvent* e)
     const int start_text_x     = end_bar_x + text_left_margin;
 
     const int n_sec    = 5;
-    const int fontSize = 12;
-
-    QFont font = painter.font();
-    font.setPixelSize(fontSize);
-    painter.setFont(font);
 
     for (int i = 0; i < n_sec; i++) {
         const double a = double(i) / double(n_sec - 1);
@@ -122,14 +151,14 @@ void ScaleWidget::paintEvent(QPaintEvent* e)
 
         const double value = (1. - a) * m_max + a * m_min;
         QRectF textBox(
-          start_text_x,
-          y - fontSize / 3,
-          width() - start_text_x,
-          fontSize);
+          start_text_x + 1,
+          y - textHeight / 2.,
+          qMax(0, width() - start_text_x - 2),
+          textHeight);
         painter.setPen(palette().color(QPalette::WindowText));
         painter.drawText(
           textBox,
-          Qt::AlignLeft | Qt::AlignVCenter,
-          QString::number(value));
+          Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+          metrics.elidedText(QString::number(value), Qt::ElideRight, textBox.width()));
     }
 }

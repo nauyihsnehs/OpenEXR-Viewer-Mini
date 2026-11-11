@@ -208,8 +208,8 @@ QComboBox::drop-down {
     border-bottom-right-radius: 6px;
     background: transparent;
 }
-QComboBox::down-arrow { image: url(:/light_flat/icons/chevron-down.svg); width: 10px; height: 10px; }
-QComboBox::down-arrow:disabled { image: url(:/light_flat/icons/chevron-down-disabled.svg); }
+QComboBox::down-arrow { image: url(:/light_flat/icons/dropdown.svg); width: 10px; height: 10px; }
+QComboBox::down-arrow:disabled { image: url(:/light_flat/icons/dropdown-disabled.svg); }
 QComboBox::drop-down:hover { background: #e8edf3; }
 QComboBox::drop-down:on, QComboBox::drop-down:pressed { background: #dce7f4; }
 QComboBox::drop-down:disabled { background: transparent; }
