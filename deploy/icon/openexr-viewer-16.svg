@@ -1,21 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 64 64" xml:lang="zh-CN">
-  <title>OpenEXR Viewer Mini · 三档</title>
-  <desc>全景画幅中的三档曝光</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 64 64" xml:lang="en">
+  <title>OpenEXR Viewer Mini – Exposure Triptych</title>
+  <desc>Three exposure levels in a panoramic frame.</desc>
   <defs>
     <clipPath id="window">
       <path d="M6.2 14.2C21.4 19.1 40.6 19.6 56.9 14.1Q58.8 13.5 58.8 15.4V44Q58.8 45.2 57.5 45.7C40.9 51.8 22.1 51.8 6.5 46.1Q5.2 45.6 5.2 44.2V15.6Q5.2 14.2 6.2 14.2Z" />
     </clipPath>
   </defs>
   <g fill="#174C58">
-    <title>暗档</title>
+    <title>Low exposure</title>
     <path clip-path="url(#window)" d="M0 0H29L12 64H0Z" />
   </g>
   <g fill="#397681">
-    <title>中间档</title>
+    <title>Mid exposure</title>
     <path clip-path="url(#window)" d="M34.2 0H49L32 64H17.2Z" />
   </g>
   <g fill="#71A4A8">
-    <title>亮档</title>
+    <title>High exposure</title>
     <path clip-path="url(#window)" d="M54.2 0H64V64H37.2Z" />
   </g>
 </svg>

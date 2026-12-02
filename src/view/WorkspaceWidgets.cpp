@@ -424,8 +424,9 @@ void compactToolbarLayout(QLayout* layout)
         }
         auto* widget = item->widget();
         if (!widget) continue;
-        if (qobject_cast<QComboBox*>(widget)
-            || qobject_cast<QAbstractButton*>(widget) || qobject_cast<QSlider*>(widget))
+        if (qobject_cast<QComboBox*>(widget) || qobject_cast<QAbstractButton*>(widget))
+            widget->setMinimumHeight(28);
+        else if (qobject_cast<QSlider*>(widget))
             widget->setFixedHeight(28);
         if (widget->layout()) compactToolbarLayout(widget->layout());
     }

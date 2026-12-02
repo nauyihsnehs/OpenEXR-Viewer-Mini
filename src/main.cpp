@@ -33,12 +33,37 @@
 #include <view/mainwindow.h>
 #include <config.h>
 #include <QApplication>
+#include <QFontDatabase>
 #include <QStringList>
 #include <QThread>
 #include <OpenEXR/ImfThreading.h>
 #include <algorithm>
 
 #include <iostream>
+
+static QFont viewerFont()
+{
+    QFont font = QApplication::font();
+#if defined(Q_OS_WIN)
+#    if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const QStringList available = QFontDatabase::families();
+#    else
+    const QStringList available = QFontDatabase().families();
+#    endif
+    const QStringList preferred = {QStringLiteral("Segoe UI Variable Text"),
+                                   QStringLiteral("Segoe UI Variable"),
+                                   QStringLiteral("Segoe UI")};
+    for (const auto& family : preferred) {
+        if (available.contains(family, Qt::CaseInsensitive)) {
+            font.setFamily(family);
+            break;
+        }
+    }
+    if (font.pointSizeF() > 0 && font.pointSizeF() < 10)
+        font.setPointSize(10);
+#endif
+    return font;
+}
 
 #if defined(WIN32)
 
@@ -58,6 +83,7 @@ int main(int argc, char* argv[])
 {
 #endif
     QApplication a(argc, argv);
+    a.setFont(viewerFont());
     a.setApplicationVersion(CMAKE_PROJECT_VERSION);
     Imf::setGlobalThreadCount((std::min)(4, (std::max)(1, QThread::idealThreadCount() - 1)));
 

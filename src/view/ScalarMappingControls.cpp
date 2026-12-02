@@ -26,14 +26,14 @@ class SourceLabel: public QLabel
     {
         setMaximumWidth(96);
         setMinimumWidth(0);
-        setFixedHeight(28);
         setTextFormat(Qt::PlainText);
     }
 
     QSize sizeHint() const override
     {
         const QFontMetricsF metrics(font(), this);
-        return QSize(qMin(96, qCeil(metrics.horizontalAdvance(text())) + 2), 28);
+        return QSize(qMin(96, qCeil(metrics.horizontalAdvance(text())) + 2),
+                     qMax(28, qCeil(metrics.height())));
     }
 
     QSize minimumSizeHint() const override { return sizeHint(); }
@@ -84,7 +84,6 @@ ScalarMappingControls::ScalarMappingControls(
     m_colormap->setAccessibleName(tr("Colormap"));
     m_colormap->setToolTip(tr("Colormap"));
     m_colormap->setMaximumWidth(130);
-    m_colormap->setFixedHeight(28);
     for (int i = 0; i < ColormapModule::N_MAPS; ++i)
         m_colormap->addItem(QString::fromStdString(
           ColormapModule::toString(static_cast<ColormapModule::Map>(i))));
