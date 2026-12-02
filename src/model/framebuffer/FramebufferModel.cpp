@@ -43,6 +43,7 @@
 #include "DeepPreview.h"
 #include "PixelDiagnostics.h"
 #include "ToneMapping.h"
+#include <util/PreviewImage.h>
 
 EnvironmentProjection::State FramebufferModel::projectionState() const
 { return EnvironmentProjection::resolve(m_committedProjection, *m_data); }
@@ -87,7 +88,7 @@ bool FramebufferModel::assignProjectionState(EnvironmentProjection::State state)
         || !std::isfinite(state.fieldOfView)) return false;
     state = EnvironmentProjection::resolve(state, *m_data);
     if (state.type < EnvironmentProjection::LatLong || state.type > EnvironmentProjection::Sphere) return false;
-    if (!environmentSource().available() && state.type != m_data->envmap) return false;
+    if (!environmentSource().available() && (state.type != m_data->envmap || state.flipHorizontal)) return false;
     state.yaw = std::remainder(state.yaw, 360.);
     state.pitch = std::max(-90., std::min(90., state.pitch));
     state.fieldOfView = std::max(10., std::min(150., state.fieldOfView));
@@ -110,6 +111,7 @@ void FramebufferModel::resetProjectionView()
 {
     auto state = requestedProjectionState();
     state.yaw = state.pitch = 0.; state.fieldOfView = 90.;
+    state.flipHorizontal = false;
     setProjectionState(state);
 }
 
@@ -173,6 +175,20 @@ EnvironmentProjection::Snapshot FramebufferModel::projectionSnapshot() const
     snapshot.complete = isFullPreviewReady();
     snapshot.interactive = false;
     snapshot.cachedProjection.reset();
+    return snapshot;
+}
+
+PreviewImage::LinearSnapshot FramebufferModel::linearPreviewSnapshot() const
+{
+    PreviewImage::LinearSnapshot snapshot;
+    if (!isFullPreviewReady()) return snapshot;
+    snapshot.data = m_projected ? m_projected : m_data;
+    snapshot.opacity = m_previewOpacity;
+    snapshot.names = rawChannelNames();
+    snapshot.sourceNames = m_data->sourceChannelNames;
+    snapshot.stride = rawPixelStride();
+    snapshot.rgb = displayRgbComponents();
+    snapshot.exposure = m_effectiveExposure;
     return snapshot;
 }
 
@@ -482,6 +498,8 @@ FramebufferModel::FramebufferModel(QObject* parent)
                   m_colorMapper = result.mapColors;
                   m_image = result.image;
                   m_maskSnapshot = result.mask;
+                  m_previewOpacity = result.opacity;
+                  m_effectiveExposure = result.effectiveExposure;
                   m_hdrPreview = result.hdrPreview;
                   setReady(true);
                   emit imageChanged();

@@ -311,6 +311,12 @@ class IconEngine : public QIconEngine
                 strokeLine(painter, QPointF(10, 10), QPointF(22, 22));
                 strokeLine(painter, QPointF(22, 10), QPointF(10, 22));
                 break;
+            case FlipHorizontal:
+                path.moveTo(10, 2); path.lineTo(10, 18);
+                path.moveTo(7, 4); path.lineTo(2, 10); path.lineTo(7, 16); path.closeSubpath();
+                path.moveTo(13, 4); path.lineTo(18, 10); path.lineTo(13, 16); path.closeSubpath();
+                strokePath(painter, path);
+                break;
         }
         painter->restore();
     }

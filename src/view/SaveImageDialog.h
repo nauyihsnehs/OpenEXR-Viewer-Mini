@@ -8,6 +8,7 @@
 class ExportChoiceGroup;
 class QSpinBox;
 class QDoubleSpinBox;
+class QCheckBox;
 namespace Ui { class SaveImageDialog; }
 
 class SaveImageDialog: public QDialog
@@ -78,4 +79,5 @@ class SaveImageDialog: public QDialog
     QDoubleSpinBox* m_yaw = nullptr;
     QDoubleSpinBox* m_pitch = nullptr;
     QDoubleSpinBox* m_fov = nullptr;
+    QCheckBox* m_flipHorizontal = nullptr;
 };

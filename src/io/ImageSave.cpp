@@ -1081,6 +1081,130 @@ namespace
         });
     }
 
+    // Samples the committed view in float, without display mapping or source-alpha
+    // multiplication. Scalar EXR keeps values; RGB/HDR bakes opacity over black.
+    class LinearViewSampler {
+      public:
+        LinearViewSampler(const PreviewImage::Snapshot& snapshot, QSize size, ImageSave::Resampling filter)
+          : view(snapshot), frame(*snapshot.linear.data), size(size), filter(filter),
+            gain(std::exp2(snapshot.linear.exposure)) {}
+
+        float sample(int x, int y, int component, bool premultiply) const
+        {
+            const auto& canvas = view.geometry.displayPixels;
+            const double px = canvas.x() + (x + .5) * canvas.width() / size.width();
+            const double py = canvas.y() + (y + .5) * canvas.height() / size.height();
+            if (!visible(px, py)) return 0.f;
+            // Extend the crop's edge samples, without revealing pixels outside it
+            // or introducing a transparent fringe when enlarging an opaque crop.
+            const auto& area = view.geometry.visiblePixels;
+            const double sx = std::max(area.x(), std::min(area.x() + area.width() - 1., px - .5));
+            const double sy = std::max(area.y(), std::min(area.y() + area.height() - 1., py - .5));
+            return resample(sx, sy, frame.width, frame.height, filter,
+              [&](int sx, int sy) { return tap(sx, sy, component, premultiply); });
+        }
+
+      private:
+        bool visible(double x, double y) const
+        {
+            const auto& area = view.geometry.visiblePixels;
+            return x >= area.x() && x < area.x() + area.width()
+              && y >= area.y() && y < area.y() + area.height();
+        }
+
+        bool eyePixel(const FramebufferData& eye, int x, int y, size_t& offset) const
+        {
+            const int64_t ex = int64_t(frame.dataWindow.x()) + x - eye.dataWindow.x();
+            const int64_t ey = int64_t(frame.dataWindow.y()) + y - eye.dataWindow.y();
+            if (ex < 0 || ey < 0 || ex >= eye.width || ey >= eye.height) return false;
+            offset = size_t(ey) * eye.width + size_t(ex);
+            return eye.covers(offset);
+        }
+
+        float tap(int x, int y, int component, bool premultiply) const
+        {
+            if (!visible(x + .5, y + .5)) return 0.f;
+            const size_t p = size_t(y) * frame.width + x;
+            size_t eyes[2] = {};
+            bool covered[2] = {};
+            if (frame.stereo[0]) {
+                for (int i = 0; i < 2; ++i) covered[i] = eyePixel(*frame.stereo[i], x, y, eyes[i]);
+                if (!covered[0] && !covered[1]) return 0.f;
+            } else if (!frame.covers(p)) return 0.f;
+            const double opacity = view.linear.opacity ? view.linear.opacity->values[p] : 1.;
+            if (opacity <= 0.) return 0.f; // Never multiply hidden NaN/Inf by zero.
+            if (component < 0) return float(opacity);
+            double value;
+            if (frame.stereo[0]) {
+                const int eye = component == 0 ? 0 : 1;
+                value = covered[eye] ? frame.stereo[eye]->pixels[4 * eyes[eye] + component] : 0.;
+            } else value = frame.pixels[p * view.linear.stride + component];
+            const bool finiteSource = std::isfinite(value);
+            value *= gain;
+            if (premultiply) value *= opacity;
+            const double limit = std::numeric_limits<float>::max();
+            return float(finiteSource ? std::max(-limit, std::min(limit, value)) : value);
+        }
+
+        const PreviewImage::Snapshot& view;
+        const FramebufferData& frame;
+        QSize size;
+        ImageSave::Resampling filter;
+        double gain;
+    };
+
+    ImageSave::Result saveLinearPreview(const PreviewImage::Snapshot& snapshot, const ImageSave::Options& options)
+    {
+        const QString error = PreviewImage::linearError(snapshot);
+        if (!error.isEmpty()) return result(ImageSave::StatusFailed, error);
+        const QSize size = options.outputSize == QSize() ? snapshot.geometry.outputSize() : options.outputSize;
+        if (!ImageSave::validOutputSize(size))
+            throw std::runtime_error("Invalid or excessive linear preview output dimensions.");
+        const LinearViewSampler sampler(snapshot, size, options.resampling);
+        if (options.format == ImageSave::FormatHdr) {
+            return writeHdrPixels(options, size, [&](int x, int y, int c) {
+                const int component = snapshot.linear.rgb[c];
+                return component < 0 ? 0.f : sampler.sample(x, y, component, true);
+            });
+        }
+        if (options.format != ImageSave::FormatExr)
+            throw std::runtime_error("Linear Current View export requires EXR or HDR.");
+        const bool color = snapshot.linear.stride == 4;
+        std::vector<std::string> names = color ? std::vector<std::string>{"R", "G", "B"} : snapshot.linear.names;
+        names.push_back(!color && names[0] == "A" ? "coverage.A" : "A");
+        const size_t count = checkedSampleCount(size.width(), size.height());
+        if (count > std::numeric_limits<size_t>::max() / sizeof(float) / names.size())
+            throw std::runtime_error("The linear preview export allocation is too large.");
+        PartData part;
+        part.name = "current_view";
+        part.width = size.width(); part.height = size.height(); part.pixelAspect = 1.f;
+        part.dataWindow = part.displayWindow = Imath::Box2i(Imath::V2i(0, 0),
+          Imath::V2i(part.width - 1, part.height - 1));
+        part.hasChromaticities = color;
+        part.chromaticities = Imf::Chromaticities();
+        bool alphaNeeded = bool(snapshot.linear.opacity);
+        for (size_t c = 0; c < names.size(); ++c) {
+            const bool alpha = c == names.size() - 1;
+            ChannelData channel;
+            channel.name = channel.sourceName = names[c];
+            channel.color = !alpha && (color || colorValueChannel(names[c], snapshot.linear.sourceNames));
+            channel.xSampling = channel.ySampling = 1;
+            channel.width = part.width; channel.height = part.height;
+            channel.pixels.resize(count);
+            for (int y = 0; y < part.height; ++y) {
+                for (int x = 0; x < part.width; ++x) {
+                    const float value = sampler.sample(x, y, alpha ? -1 : int(c), color);
+                    channel.pixels[size_t(y) * part.width + x] = value;
+                    if (alpha && value != 1.f) alphaNeeded = true;
+                }
+            }
+            if (!alpha || alphaNeeded) part.channels.push_back(std::move(channel));
+        }
+        auto convertedOptions = options;
+        convertedOptions.metadata = ImageSave::MetadataBasic; // Describe the derived linear encoding, not source metadata.
+        return writeSinglePartExr(part, convertedOptions);
+    }
+
     ImageSave::Result savePreview(
       const FramebufferModel* model, const ImageSave::Options& options, const PreviewImage::Snapshot* snapshot = nullptr)
     {
@@ -1095,6 +1219,10 @@ namespace
             captured = PreviewImage::capture(*model);
             snapshot = &captured;
         }
+        if (options.format == ImageSave::FormatExr || options.format == ImageSave::FormatHdr)
+            return saveLinearPreview(*snapshot, options);
+        if (options.format != ImageSave::FormatPng && options.format != ImageSave::FormatJpeg)
+            throw std::runtime_error("Unsupported Current View format.");
         const QSize size = options.outputSize == QSize() ? snapshot->geometry.outputSize() : options.outputSize;
         QImage image = PreviewImage::render(*snapshot, size,
           options.outputSize == QSize() ? Qt::SmoothTransformation : transformation(options), background);

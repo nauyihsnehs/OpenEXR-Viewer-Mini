@@ -12,9 +12,10 @@ enum Type { Source = -1, LatLong, Cube, Perspective, Sphere };
 struct State {
     Type type = Source;
     double yaw = 0., pitch = 0., fieldOfView = 90.; // Degrees, +Z forward / +Y up.
+    bool flipHorizontal = false; // Reflect the source environment across X=0.
     bool operator==(const State& other) const {
         return type == other.type && yaw == other.yaw && pitch == other.pitch
-               && fieldOfView == other.fieldOfView;
+               && fieldOfView == other.fieldOfView && flipHorizontal == other.flipHorizontal;
     }
 };
 struct SourceInfo {

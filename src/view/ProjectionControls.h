@@ -29,6 +29,7 @@ private:
     QPointer<const FramebufferModel> m_model;
     QLabel* m_angles;
     QToolButton* m_reset;
+    QToolButton* m_flipHorizontal;
     QDoubleSpinBox* m_yaw;
     QSlider* m_slider;
     bool m_dragging = false;

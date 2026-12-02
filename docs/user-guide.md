@@ -134,7 +134,7 @@ means anomalies exist. Marker settings are per preview and start off.
 NaN is magenta, +Inf cyan and −Inf yellow, in that priority order. Isolated values
 use circles; connected areas use outlines. Outlines can enclose normal values;
 check the readout. Markers remain visible when zoomed out and appear in copies
-and Current View exports. Raw EXR and projection-conversion EXR omit them. Finite
+and Current View PNG/JPEG exports. EXR/HDR exports omit them. Finite
 negatives and values above one are not anomalies.
 
 ## Crop
@@ -218,16 +218,29 @@ the existing preview state within the session. Yaw applies to LatLong, Cube,
 Pers-view and Sphere; pitch applies only to Pers-view/Sphere. These controls require
 a complete supported environment; ordinary images, Deep and Anaglyph are excluded.
 
-Nonzero yaw uses the projection canvas and temporarily ignores the native crop.
-Returning to the source layout with yaw 0° restores native display and its crop.
-Masks, source-coordinate readouts and anomaly markers follow the rotated preview.
+**Horizontal Flip**, between Reset and Yaw, mirrors the original environment
+across its fixed left/right axis before applying the current view. It starts off;
+click again to undo. Yaw, pitch and FOV values do not change, but with nonzero yaw
+the center content can change. With flip on, positive yaw looks toward the original
+source's −X instead of +X; mouse dragging keeps its existing direction. The setting
+is shared by complete/minimal views and retained with the session's preview state
+across projection switches and refresh. Cube faces are reprojected into a valid
+layout; this does not simply reverse each row of the cube strip or alter channel
+values. Ordinary images, Deep, Anaglyph and incomplete environments cannot flip.
+
+Nonzero yaw or an enabled flip uses the projection canvas and temporarily ignores
+the native crop. Returning to the source layout with yaw 0° and flip off restores
+native display and its crop. Masks, source-coordinate readouts and anomaly markers
+follow the rotated/flipped preview.
 Pers-view left-drag still rotates and wheel over the image changes horizontal FOV
 (10°–150°, default 90°). Sphere left-drag rotates; wheel zooms. Middle-drag
 pans/moves the window. LatLong/Cube image dragging keeps its existing pan behavior.
-Reset View restores +Z forward/+Y up and 90° FOV without resetting color/zoom.
+Reset View restores +Z forward/+Y up and 90° FOV, and turns flip off, without
+resetting color/zoom.
 Slider interaction uses a reduced raster; release requests full quality. Keyboard
-adjustments and submitted numeric input request full quality directly. View dragging
-also uses a reduced raster; release or 150 ms wheel idle requests full quality.
+adjustments, submitted numeric input and flip changes request full quality
+directly. View dragging also uses a reduced raster; release or 150 ms wheel idle
+requests full quality.
 Copy/preview/conversion export waits for full quality. Converted readouts
 are interpolated; source statistics remain independent of orientation.
 
@@ -255,14 +268,16 @@ and Format use segmented buttons; Processing uses mutually exclusive radio butto
 
 | Content | Processing | Formats |
 |---|---|---|
-| **Current View** | — | PNG, JPEG |
+| **Current View** | — | PNG, JPEG, EXR, HDR |
 | **Active Layer** | **None** | EXR, HDR |
 | **Active Layer** | **Projection** | PNG, JPEG, EXR, HDR |
 | **Active Layer** | **Exposure Bracket** | PNG, JPEG |
 | **All Layers** | — | EXR |
 
-Current View saves the display canvas, including committed rotation and display
-effects. Active Layer means the selected source layer or channel group, before
+Current View saves the committed canvas, including rotation and horizontal flip.
+PNG/JPEG include display effects; EXR/HDR save floating-point values with the active
+EV, without tone mapping, false color or anomaly markers. Active Layer means the
+selected source layer or channel group, before
 display transforms; its processing starts from source data. All Layers means all
 source layers and Parts at the selected resolution level. Projection and Exposure
 Bracket are separate processing choices and cannot be combined.
@@ -278,13 +293,16 @@ metadata checkbox selects Basic when checked and None when unchecked.
 The common controls contain processing parameters, dimensions, JPEG quality and
 background, and the destination path. Expand **Advanced** for resampling, EXR
 compression/pixel type, channel scope, metadata, multipart and numeric processing options. Only relevant
-controls are shown. Segmented choices stay in one full-width row; radio choices
+controls are shown. Current View EXR has compression, Float/Half and numeric processing;
+source channel scope, source metadata and multipart controls are hidden. Segmented
+choices stay in one full-width row; radio choices
 wrap when space is limited. Tab moves between groups and fields, arrow keys move
 between enabled choices, and Space selects the focused choice. Enter on a choice
 selects it without triggering Export. Clicking the selected choice keeps it selected.
 
 The summary reports dimensions, file count, value encoding and whether crop and
-mask are applied; hover for ignored crop/mask details and bracket filenames. Each
+mask are applied; Current View EXR/HDR also reports the effective EV. Hover for
+ignored crop/mask details and bracket filenames. Each
 Part retains its own dimensions for All Layers. Parameters scroll while the summary,
 status and Export/Cancel buttons remain visible.
 
@@ -295,7 +313,11 @@ becomes unavailable; Export stays disabled until that choice is valid.
 The initial choice is Current View with PNG and Original size. Each content/processing
 combination remembers its own format and encoding parameters for the session. Direct
 Active Layer and All Layers initially use EXR; Projection and Exposure Bracket use
-PNG. Brackets initially contain 5 images, 2 EV apart, centered on 0 EV. Projection
+PNG. Current View's initial EXR settings are Smooth, PIZ, Half, with all three numeric
+processing options enabled. These are initial preferences, not forced settings;
+manual changes remain remembered for the session. Current View HDR uses the same
+remembered repair preference; PNG/JPEG ignore numeric processing.
+Brackets initially contain 5 images, 2 EV apart, centered on 0 EV. Projection
 orientation starts from the committed view each time the dialog opens. Switching
 processing within the dialog retains edited projection parameters, and preview
 completion does not overwrite edits. Projection dimensions are remembered separately;
@@ -328,6 +350,7 @@ pending work does not substitute an unfinished image.
 | Content / processing | Output | Native crop | Mask |
 |---|---|---|---|
 | Clipboard / Current View PNG/JPEG | Display canvas, pixel aspect, current projection/depth, enabled markers; HDR becomes SDR | Yes in native view | Yes; JPEG composites background |
+| Current View EXR/HDR | Float canvas with current projection/flip/depth and active EV; no display mapping or markers | Yes in native view | Yes; EXR coverage alpha, HDR black background |
 | Active Layer / None / EXR | Active channels and selected level; source values before display transforms | Yes | Flat sources only |
 | All Layers / EXR | Source Parts/channels at selected level; Preserve multipart keeps names/order/windows | No | No |
 | Active Layer / None / HDR | Display-linear RGB/current Deep composite before exposure/tone mapping; black gaps | Yes | No |
@@ -338,9 +361,39 @@ Flat EXR is Scanline HALF/FLOAT with None/RLE/ZIP/PIZ/DWAA/DWAB. Use FLOAT+ZIP f
 value comparisons; HALF/lossy compression can change values. Tile layout and the
 complete pyramid are not preserved. RGBE cannot preserve arbitrary channels,
 alpha, negatives or nonfinite values. Anaglyph permits Current View and All Layers;
-select a source eye for Active Layer/HDR/brackets.
+select a source eye for Active Layer or brackets. Current View supports all four
+formats for Anaglyph, taking left-eye R and right-eye G/B in linear exports, with
+missing eye components black.
 
-**Numeric processing** in Advanced offers three independent options, initially off:
+**Current View EXR/HDR** reads the committed floating-point frame, never the 8-bit
+preview. Exposure and HDR modes multiply linear RGB by `2^EV` (for example, +1 EV
+doubles values). Tone Mapping, false color and individual scalar channels use 0 EV,
+even if an older EV is remembered. No sRGB encoding, tone curve, range normalization,
+marker overlay or display brightness is baked in. Deep uses the current depth-range
+composite and writes a flat image, not Deep samples. Pending or failed rendering
+cannot replace the captured full-quality frame.
+
+RGB/YC groups export linear Rec.709 RGB. Current View keeps the preview's existing
+black-backed RGB, without multiplying/dividing stored source alpha again. EXR
+multiplies RGB by the mask and adds coverage alpha for masks or gaps. Scalar EXR
+keeps the selected channel name and values; its mask is expressed by coverage alpha,
+with completely hidden pixels zero. A selected channel named `A` uses `coverage.A`
+for the additional coverage channel. HDR maps single R/G/B to that RGB component
+and other scalars to grayscale, multiplies by opacity and writes transparent areas
+as black. Missing canvas pixels and sphere exteriors stay zero.
+
+Current View dimensions include display pixel aspect, the native crop when active,
+and any custom resize. They describe the full canvas, independent of viewport zoom
+or pan. EXR writes one Part with matching Data/Display Windows starting at (0,0),
+pixel aspect 1 and 1×1 channel sampling. Color output includes Rec.709 chromaticities;
+source window coordinates, multiview and `envmap` tags are not copied. Interpolation
+is also available at Original size, since pixel-aspect correction can resample.
+EV, opacity and geometry are applied before optional numeric processing. Finite
+overflow is limited to the FLOAT range; source NaN/Inf follows the selected repair
+and output-format rules. Neither the source nor the displayed preview is modified.
+
+**Numeric processing** in Advanced offers three independent options. Current View
+initially enables all three for EXR; other content/processing combinations start off:
 
 - **Clamp to HALF range (±65504)** appears for flat EXR with Half selected. It limits
   finite values in every output HALF channel, including alpha and numeric channels.
@@ -402,11 +455,18 @@ Deep retains required structure and uses Deep Scanline/ZIPS. Deep/multiview flat
 is rejected; ordinary flattened Parts need matching geometry/aspect and, with Basic,
 chromaticities. Depth Range never filters native Deep exports.
 
-Projection export starts with the committed view orientation and allows independent
-Yaw adjustment for every projection. Copy and Current View include the displayed
-rotation; direct Active Layer, All Layers and Exposure Bracket still use source data.
-To save a rotated linear environment, choose Active Layer → Projection with EXR or
-HDR. Projection does not apply the preview mask or native crop.
+Projection export starts with the committed view orientation and flip setting on
+each opening, and allows independent Yaw and **Horizontal flip** adjustment for
+every projection. Changing processing/format or an asynchronous readiness refresh
+does not overwrite projection edits made in the dialog. Copy and Current View
+include the displayed rotation and flip; direct Active Layer, All Layers and
+Exposure Bracket still use source data. Current View EXR/HDR saves the committed
+linear canvas with its active EV and mask. Active Layer → Projection instead offers
+independent orientation and dimensions before exposure; PNG/JPEG use display
+colors. Projection does not apply the preview mask or native crop. Copy, Current
+View and Projection export wait for a full-quality committed view, including
+after changing flip in the viewer. The export checkbox changes only the exported
+projection; it does not modify the viewer.
 
 Projection export defaults to cube face N, or `max(1, round(LatLong width/4))`:
 LatLong 4N×2N, Cube N×6N, perspective/sphere 2N×2N. Perspective size/FOV is independent;

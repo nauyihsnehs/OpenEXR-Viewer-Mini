@@ -24,7 +24,7 @@ public:
         setToolButtonStyle(Qt::ToolButtonIconOnly);
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName(tr("Reset Projection View"));
-        setToolTip(tr("Reset Projection View\nFace +Z, +Y up; horizontal FOV 90°. Image zoom and colors are unchanged."));
+        setToolTip(tr("Reset Projection View\nFace +Z, +Y up; horizontal FOV 90°; horizontal flip off. Image zoom and colors are unchanged."));
         setAccessibleDescription(toolTip());
     }
     void paintEvent(QPaintEvent*) override {
@@ -48,6 +48,13 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     auto* row = new QHBoxLayout;
     row->setContentsMargins(0, 0, 0, 0); row->setSpacing(6);
     m_reset = new ResetButton(this);
+    m_flipHorizontal = new QToolButton(this);
+    m_flipHorizontal->setObjectName("projectionFlipButton");
+    m_flipHorizontal->setCheckable(true);
+    ViewerIcons::setupButton(m_flipHorizontal, ViewerIcons::FlipHorizontal, tr("Horizontal Flip"),
+      tr("Mirror the original environment left/right before applying the current view.\n"
+         "Yaw, pitch and FOV stay unchanged; the center content can change. Click again to undo."));
+    m_flipHorizontal->setAccessibleDescription(m_flipHorizontal->toolTip());
     m_yaw = new QDoubleSpinBox(this);
     m_yaw->setObjectName("projectionYawSpinBox");
     m_yaw->setRange(-180., 180.);
@@ -55,7 +62,7 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     m_yaw->setSuffix(QString::fromUtf8("°"));
     m_yaw->setKeyboardTracking(false);
     m_yaw->setAccessibleName(tr("Horizontal Rotation (Yaw)"));
-    m_yaw->setToolTip(tr("Horizontal rotation. 0° faces +Z; positive yaw turns toward +X, matching a rightward view drag."));
+    m_yaw->setToolTip(tr("Horizontal rotation. 0° faces +Z; positive yaw turns toward source +X, or source -X with Horizontal Flip. View dragging keeps its direction."));
     applySpinBoxPresentation(m_yaw);
     auto* label = new QLabel(tr("Yaw"), this);
     label->setBuddy(m_yaw);
@@ -74,7 +81,7 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     m_angles->setTextFormat(Qt::PlainText);
     m_angles->setMinimumWidth(0);
     m_angles->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    row->addWidget(m_reset); row->addWidget(label); row->addWidget(m_yaw);
+    row->addWidget(m_reset); row->addWidget(m_flipHorizontal); row->addWidget(label); row->addWidget(m_yaw);
     row->addWidget(m_slider, 1);
     row->addStretch();
     items->addLayout(row); items->addWidget(m_angles);
@@ -87,6 +94,21 @@ ProjectionControls::ProjectionControls(QWidget* parent) : QWidget(parent)
     });
     connect(m_slider, &QSlider::valueChanged, this, [this](int value) { setYaw(value / 10.); });
     connect(m_slider, &QSlider::sliderReleased, this, &ProjectionControls::endInteraction);
+    connect(m_flipHorizontal, &QToolButton::toggled, this, [this](bool enabled) {
+        if (!m_model || !m_model->isImageLoaded() || !m_model->environmentSource().available()) {
+            refresh();
+            return;
+        }
+        auto* model = const_cast<FramebufferModel*>(m_model.data());
+        auto state = model->requestedProjectionState();
+        state.flipHorizontal = enabled;
+        // Submit the final state once; do not render the old orientation first.
+        m_dragging = false;
+        const QSignalBlocker blocker(m_slider);
+        m_slider->setSliderDown(false);
+        model->setProjectionState(state);
+        refresh();
+    });
     connect(m_reset, &QToolButton::clicked, this, [this] {
         if (m_model) const_cast<FramebufferModel*>(m_model.data())->resetProjectionView();
     });
@@ -159,18 +181,20 @@ void ProjectionControls::refresh()
     const auto state = m_model ? m_model->requestedProjectionState() : EnvironmentProjection::State();
     const bool available = m_model && m_model->isImageLoaded() && m_model->environmentSource().available();
     if (m_dragging && (!available || !m_model->projectionInteracting())) endInteraction();
-    const QSignalBlocker yawBlock(m_yaw), sliderBlock(m_slider);
+    const QSignalBlocker yawBlock(m_yaw), sliderBlock(m_slider), flipBlock(m_flipHorizontal);
     const double displayedYaw = std::round(state.yaw * 10.) / 10.;
     if (m_yaw->value() != displayedYaw) m_yaw->setValue(displayedYaw);
     m_slider->setValue(int(std::round(state.yaw * 10.)));
+    m_flipHorizontal->setChecked(state.flipHorizontal);
     setVisible(available);
     m_reset->setEnabled(available); m_yaw->setEnabled(available); m_slider->setEnabled(available);
+    m_flipHorizontal->setEnabled(available);
     const bool camera = state.type == EnvironmentProjection::Perspective || state.type == EnvironmentProjection::Sphere;
     m_angles->setVisible(available && camera);
     QString text = tr("Pitch %1°").arg(state.pitch, 0, 'f', 1);
     if (state.type == EnvironmentProjection::Perspective)
         text += tr("  FOV %1°").arg(state.fieldOfView, 0, 'f', 1);
     m_angles->setText(text);
-    m_angles->setToolTip(tr("Yaw 0°, pitch 0° faces +Z with +Y up. Reset View also restores 90° FOV."));
+    m_angles->setToolTip(tr("Yaw 0°, pitch 0° faces +Z with +Y up. Reset View also restores 90° FOV and turns off Horizontal Flip."));
     emit presentationChanged();
 }

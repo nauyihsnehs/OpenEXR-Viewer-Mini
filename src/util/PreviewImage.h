@@ -8,6 +8,7 @@
 #include <model/framebuffer/FramebufferData.h>
 
 class FramebufferModel;
+struct MaskPlane;
 
 namespace PreviewImage
 {
@@ -24,13 +25,26 @@ namespace PreviewImage
         QTransform imageToOutput(const QSize& size) const;
     };
 
+    struct LinearSnapshot {
+        std::shared_ptr<const FramebufferData> data;
+        std::shared_ptr<const MaskPlane> opacity;
+        std::vector<std::string> names;
+        std::vector<std::string> sourceNames; // Original Part list, including unselected XYZ components.
+        std::array<int, 3> rgb = {{0, 0, 0}};
+        int stride = 0;
+        double exposure = 0.; // Only the EV active in the committed preview mode.
+    };
+
     struct Snapshot {
         QImage image;
+        LinearSnapshot linear;
         Geometry geometry {QRect(), QRect(), 1.};
         std::vector<FramebufferData::AnomalyRegion> anomalies;
         QRegion coverage;
+        bool projected = false;
     };
     Snapshot capture(const FramebufferModel& model);
+    QString linearError(const Snapshot& snapshot);
     QImage render(const Snapshot& snapshot, int maxWidth = 0,
                   const QColor& background = Qt::transparent);
     QImage render(const Snapshot& snapshot, const QSize& size,

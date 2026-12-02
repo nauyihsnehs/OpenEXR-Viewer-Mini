@@ -21,14 +21,14 @@ Capabilities capabilities(const Source& source, Content content, Processing proc
         caps.unavailableReason = QObject::tr("Unsupported content and processing combination.");
         return caps;
     }
-    if (content == CurrentView || processing == ExposureBracket) caps.formats = {FormatPng, FormatJpeg};
-    else if (processing == Projection) caps.formats = {FormatPng, FormatJpeg, FormatExr, FormatHdr};
+    if (content == CurrentView || processing == Projection) caps.formats = {FormatPng, FormatJpeg, FormatExr, FormatHdr};
+    else if (processing == ExposureBracket) caps.formats = {FormatPng, FormatJpeg};
     else if (content == ActiveLayer) caps.formats = {FormatExr, FormatHdr};
     else caps.formats = {FormatExr};
 
     const auto* model = source.activeModel;
     caps.deep = content == ActiveLayer && model && model->hasDeepSamples();
-    bool flat = content == ActiveLayer && model && !caps.deep;
+    bool flat = model && (content == CurrentView || (content == ActiveLayer && !caps.deep));
     if (source.sourceImage) {
         for (int i = 0; i < source.sourceImage->parts(); ++i) {
             const auto& header = source.sourceImage->header(i);
@@ -128,6 +128,16 @@ QString validate(const Source& source, const Options& options)
             return model->errorString().isEmpty() ? QObject::tr("Waiting for the full-quality preview…") : model->errorString();
         if (options.outputSize == QSize() && !validOutputSize(baseSize(source, options)))
             return QObject::tr("Invalid or excessive output dimensions. Choose a smaller size.");
+        if (options.format == FormatExr || options.format == FormatHdr) {
+            PreviewImage::Snapshot captured;
+            const auto* preview = source.preview.get();
+            if (!preview) {
+                captured = PreviewImage::capture(*model);
+                preview = &captured;
+            }
+            const auto error = PreviewImage::linearError(*preview);
+            if (!error.isEmpty()) return error;
+        }
     }
     if (options.processing == Projection) {
         const auto environment = source.environment ? *source.environment : model->projectionSnapshot();

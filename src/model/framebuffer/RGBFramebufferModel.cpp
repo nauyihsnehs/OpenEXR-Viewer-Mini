@@ -442,6 +442,7 @@ void RGBFramebufferModel::updateImage()
               return cancel->load() ? QImage() : image;
           };
           auto result = renderProjection(data, projection, mapper, cancel, progress, mask, referenceSize);
+          result.effectiveExposure = mode == Preview_Exposure || mode == Preview_HDR ? exposureEv : 0.;
           if (mode == Preview_HDR && !result.image.isNull() && !cancel->load()) {
               auto frame = std::make_shared<HdrPreviewFrame>();
               frame->data = result.projected ? result.projected : result.data;

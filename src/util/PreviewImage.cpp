@@ -1,7 +1,9 @@
 #include "PreviewImage.h"
 #include "AnomalyMarkers.h"
+#include "Masking.h"
 #include <model/framebuffer/FramebufferModel.h>
 #include <QPainter>
+#include <QObject>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -70,11 +72,56 @@ QImage PreviewImage::render(const FramebufferModel& model, int maxWidth, const Q
 PreviewImage::Snapshot PreviewImage::capture(const FramebufferModel& model)
 {
     Snapshot snapshot;
-    if (model.isFullPreviewReady()) snapshot.image = model.getLoadedImage();
+    if (model.isFullPreviewReady()) {
+        snapshot.image = model.getLoadedImage();
+        snapshot.linear = model.linearPreviewSnapshot();
+    }
     snapshot.geometry = Geometry(model);
+    snapshot.projected = model.isProjected();
     snapshot.coverage = model.pixelCoverage();
     if (model.highlightNonFinite()) snapshot.anomalies = model.anomalyRegions();
     return snapshot;
+}
+
+QString PreviewImage::linearError(const Snapshot& snapshot)
+{
+    const auto& linear = snapshot.linear;
+    if (!linear.data || snapshot.image.isNull()) return QObject::tr("Waiting for the full-quality linear preview…");
+    const auto validFrame = [](const FramebufferData& data, int stride, bool stereo) {
+        if (data.width <= 0 || data.height <= 0 || data.dataWindow.size() != QSize(data.width, data.height)) return false;
+        const uint64_t count = uint64_t(data.width) * uint64_t(data.height);
+        if (count > std::numeric_limits<int>::max() / 4) return false;
+        return (stereo || data.pixels.size() == count * stride)
+          && (data.deepCoverage.empty() || data.deepCoverage.size() == count);
+    };
+    const auto& data = *linear.data;
+    const bool stereo = bool(data.stereo[0]);
+    if ((linear.stride != 1 && linear.stride != 4) || (linear.stride == 1 && linear.names.size() != 1)
+        || !validFrame(data, linear.stride, stereo) || stereo != bool(data.stereo[1])
+        || snapshot.image.size() != QSize(data.width, data.height))
+        return QObject::tr("The linear preview buffer is incomplete.");
+    if (stereo && (linear.stride != 4 || !validFrame(*data.stereo[0], 4, false)
+        || !validFrame(*data.stereo[1], 4, false)))
+        return QObject::tr("The stereo linear preview is incomplete.");
+    for (int component : linear.rgb)
+        if (component < -1 || component >= linear.stride) return QObject::tr("Invalid linear preview channels.");
+    if (!std::isfinite(linear.exposure) || !std::isfinite(std::exp2(linear.exposure)))
+        return QObject::tr("Invalid linear preview exposure.");
+    if (linear.opacity && (linear.opacity->window != data.dataWindow
+        || linear.opacity->values.size() != uint64_t(data.width) * data.height))
+        return QObject::tr("The linear preview mask does not match the canvas.");
+    const auto finiteRect = [](const QRectF& rect) {
+        return std::isfinite(rect.x()) && std::isfinite(rect.y())
+          && std::isfinite(rect.width()) && std::isfinite(rect.height())
+          && std::isfinite(rect.x() + rect.width()) && std::isfinite(rect.y() + rect.height());
+    };
+    const auto& geometry = snapshot.geometry;
+    if (!finiteRect(geometry.displayPixels) || geometry.displayPixels.isEmpty()
+        || !finiteRect(geometry.visiblePixels)
+        || (!geometry.visiblePixels.isEmpty()
+            && !QRectF(0., 0., data.width, data.height).contains(geometry.visiblePixels)))
+        return QObject::tr("Invalid linear preview canvas geometry.");
+    return {};
 }
 
 QImage PreviewImage::render(const Snapshot& snapshot, int maxWidth, const QColor& background)

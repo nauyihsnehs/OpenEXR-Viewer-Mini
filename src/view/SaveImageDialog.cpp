@@ -420,7 +420,13 @@ void SaveImageDialog::setupOptions()
     }
     m_yaw->setDecimals(1);
     form->addRow(tr("Yaw:"), m_yaw); form->addRow(tr("Pitch:"), m_pitch); form->addRow(tr("FOV:"), m_fov);
-    m_yaw->setAccessibleDescription(tr("Yaw: 0° faces +Z; positive angles turn toward +X. Applies to every projection."));
+    m_flipHorizontal = new QCheckBox(tr("Horizontal flip"), m_projectionPanel);
+    m_flipHorizontal->setObjectName("projectionFlipHorizontal");
+    m_flipHorizontal->setToolTip(tr("Mirror the original environment left/right before applying the current view.\n"
+      "Yaw, pitch and FOV stay unchanged; the center content can change."));
+    m_flipHorizontal->setAccessibleDescription(m_flipHorizontal->toolTip());
+    form->addRow(m_flipHorizontal);
+    m_yaw->setAccessibleDescription(tr("Yaw: 0° faces +Z; positive angles turn toward source +X, or source -X with Horizontal flip. Applies to every projection."));
     m_pitch->setAccessibleDescription(tr("Pitch: +Y is up."));
     m_fov->setAccessibleDescription(tr("Horizontal field of view"));
     m_projectionWidth = new QSpinBox(ui->projectionSizePanel);
@@ -446,6 +452,7 @@ void SaveImageDialog::setupOptions()
         connect(spin, static_cast<void(QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, edited);
     for (auto* spin : {m_yaw, m_pitch, m_fov})
         connect(spin, static_cast<void(QDoubleSpinBox::*)(double)>(&QDoubleSpinBox::valueChanged), this, edited);
+    connect(m_flipHorizontal, &QCheckBox::toggled, this, edited);
 
     m_sizeChoices->addChoice(tr("Original"), 0);
     for (int width : {2048, 1024, 512}) m_sizeChoices->addChoice(tr("%1w").arg(width), width);
@@ -558,12 +565,18 @@ ImageSave::Options SaveImageDialog::options() const
     result.channelScope = ChannelScope(m_channelScopeChoices->value());
     result.metadata = ui->metadataCheckBox->isChecked() ? MetadataBasic : MetadataNone;
     result.multipart = m_capabilities.preserveParts ? MultipartPreserve : MultipartPolicy(m_multipartChoices->value());
+    if (m_content == CurrentView) {
+        result.channelScope = ChannelsAll;
+        result.metadata = MetadataBasic;
+        result.multipart = MultipartPreserve;
+    }
     result.bracketCount = m_bracketCountChoices->value();
     result.bracketStepEv = ui->bracketStepSpinBox->value();
     result.bracketCenterEv = ui->bracketCenterSpinBox->value();
     result.projection.type = EnvironmentProjection::Type(m_projectionType->value());
     result.projection.yaw = m_yaw->value(); result.projection.pitch = m_pitch->value();
     result.projection.fieldOfView = m_fov->value();
+    result.projection.flipHorizontal = m_processing == Projection && m_flipHorizontal->isChecked();
     if (m_processing == Projection) result.projectionSize = QSize(m_projectionWidth->value(), m_projectionHeight->value());
     return result;
 }
@@ -584,6 +597,14 @@ void SaveImageDialog::restorePreset()
     using namespace ImageSave;
     Options saved;
     saved.format = m_content != CurrentView && m_processing == NoProcessing ? FormatExr : FormatPng;
+    if (m_content == CurrentView) {
+        saved.resampling = Smooth;
+        saved.compression = CompressionPiz;
+        saved.pixelType = PixelHalf;
+        saved.clampHalfRange = true;
+        saved.clampNegativeColors = true;
+        saved.repairNonFiniteColors = true;
+    }
     const auto found = m_presets.find({m_content, m_processing});
     if (found != m_presets.end()) saved = found->second;
     const auto caps = capabilities(m_source, m_content, m_processing, saved.format);
@@ -640,6 +661,7 @@ void SaveImageDialog::setSource(const ImageSave::Source& source)
         const auto state = EnvironmentProjection::resolve(environment->state, *environment->source);
         m_projectionType->setValue(state.type);
         setValue(m_yaw, std::remainder(state.yaw, 360.)); setValue(m_pitch, state.pitch); setValue(m_fov, state.fieldOfView);
+        setChecked(m_flipHorizontal, state.flipHorizontal);
         updateProjectionControls(true);
         const auto preset = m_presets.find({ImageSave::ActiveLayer, ImageSave::Projection});
         if (preset != m_presets.end() && preset->second.projection.type == state.type
@@ -668,9 +690,13 @@ void SaveImageDialog::updateOptions()
     const bool exr = format() == FormatExr;
     const bool jpeg = format() == FormatJpeg;
     const bool deep = exr && m_capabilities.deep && !conversion;
+    const bool currentLinear = m_content == CurrentView && (exr || format() == FormatHdr);
+    const bool sourceOptions = exr && !conversion && m_content != CurrentView;
     ui->processingSelectionPanel->setVisible(m_content == ActiveLayer);
     ui->contentInfoLabel->setText(m_content == CurrentView
-      ? tr("The current display canvas, including committed rotation and display effects.")
+      ? currentLinear
+        ? tr("The committed canvas as linear values, including rotation, horizontal flip, crop, mask and active EV. No tone mapping, false color or anomaly markers. Scalar channels keep their values without display mapping or EV.")
+        : tr("The current display canvas, including committed rotation, horizontal flip and display effects.")
       : layered ? tr("All source layers and Parts at the selected resolution level, before display transforms.")
       : tr("The selected source layer or channel group. Processing starts from source data, not the displayed image."));
     ui->processingPanel->setVisible(conversion || bracket);
@@ -684,8 +710,8 @@ void SaveImageDialog::updateOptions()
     ui->jpegBackgroundChoices->setVisible(jpeg && !bracket);
     ui->compressionPanel->setVisible(m_capabilities.flatExr);
     ui->pixelTypeLabel->setVisible(m_capabilities.flatExr); ui->pixelTypeChoices->setVisible(m_capabilities.flatExr);
-    ui->channelScopeLabel->setVisible(exr && !conversion); ui->channelScopeChoices->setVisible(exr && !conversion);
-    ui->metadataLabel->setVisible(exr && !conversion); ui->metadataCheckBox->setVisible(exr && !conversion);
+    ui->channelScopeLabel->setVisible(sourceOptions); ui->channelScopeChoices->setVisible(sourceOptions);
+    ui->metadataLabel->setVisible(sourceOptions); ui->metadataCheckBox->setVisible(sourceOptions);
     ui->multipartLabel->setVisible(layered);
     ui->multipartChoices->setVisible(layered && !m_capabilities.preserveParts);
     ui->deepMultipartLabel->setVisible(layered && m_capabilities.preserveParts);
@@ -764,7 +790,9 @@ void SaveImageDialog::updateSizeControls(bool heightEdited)
 
 void SaveImageDialog::updateAdvanced()
 {
-    const bool resampling = m_capabilities.resize && sizeMode() != 0;
+    const bool currentLinear = m_content == ImageSave::CurrentView
+      && (format() == ImageSave::FormatExr || format() == ImageSave::FormatHdr);
+    const bool resampling = m_capabilities.resize && (sizeMode() != 0 || currentLinear);
     const bool available = resampling || format() == ImageSave::FormatExr || m_capabilities.colorProcessing;
     ui->resamplingLabel->setVisible(resampling); ui->resamplingChoices->setVisible(resampling);
     ui->advancedButton->setVisible(available);
@@ -811,9 +839,19 @@ void SaveImageDialog::updateSummary()
     ui->summaryLabel->setText(summary.join(QStringLiteral(" · ")));
     QStringList details;
     details << (format() == FormatPng || format() == FormatJpeg ? tr("Display colors")
-      : format() == FormatExr && m_processing == NoProcessing ? tr("Source values") : tr("Linear values"));
+      : format() == FormatExr && m_processing == NoProcessing && m_content != CurrentView
+        ? tr("Source values") : tr("Linear values"));
+    if (m_content == CurrentView && (format() == FormatExr || format() == FormatHdr)) {
+        const auto linear = m_source.preview ? m_source.preview->linear
+          : m_source.activeModel ? m_source.activeModel->linearPreviewSnapshot() : PreviewImage::LinearSnapshot();
+        if (linear.data) {
+            details << tr("EV %1").arg(QString::number(linear.exposure, 'g', 6));
+            if (linear.stride == 1) details << tr("Scalar values; no display mapping");
+        } else details << tr("EV pending preview");
+    }
     bool crop = m_capabilities.crop && !m_source.activeCrop.isEmpty();
-    if (m_content == CurrentView && m_source.activeModel && m_source.activeModel->isProjected()) crop = false;
+    if (m_content == CurrentView && (m_source.preview ? m_source.preview->projected
+        : m_source.activeModel && m_source.activeModel->isProjected())) crop = false;
     const bool masking = m_source.mask && m_source.mask->state.mode != MaskState::Off;
     const bool appliedMask = masking && m_capabilities.mask && !(m_content == ActiveLayer && m_capabilities.deep);
     details << (crop ? tr("Crop applied") : tr("No crop"));

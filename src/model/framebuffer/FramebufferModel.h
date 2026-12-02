@@ -48,6 +48,8 @@
 #include <utility>
 #include <string>
 
+namespace PreviewImage { struct LinearSnapshot; }
+
 class FramebufferModel: public QObject
 {
     Q_OBJECT
@@ -70,6 +72,7 @@ class FramebufferModel: public QObject
     bool isFullPreviewReady() const { return m_ready && !m_projectionInteracting && !m_interactiveFrame; }
     QSize projectionCanvasSize() const { return m_projectionCanvas; }
     EnvironmentProjection::Snapshot projectionSnapshot() const;
+    PreviewImage::LinearSnapshot linearPreviewSnapshot() const;
     QRect previewDataWindow() const { return m_projected ? m_projected->dataWindow : getDataWindow(); }
     QRect previewDisplayWindow() const { return m_projected ? m_projected->displayWindow : getDisplayWindow(); }
     float previewPixelAspect() const { return m_projected ? 1.f : pixelAspectRatio(); }
@@ -206,6 +209,7 @@ class FramebufferModel: public QObject
         QString error;
         std::shared_ptr<const Masking::Snapshot> mask;
         std::shared_ptr<const MaskPlane> opacity;
+        double effectiveExposure = 0.;
     };
     using Renderer = std::function<RenderResult(const Cancellation&)>;
     using ProgressRenderer = std::function<RenderResult(const Cancellation&, const Progress&)>;
@@ -227,6 +231,8 @@ class FramebufferModel: public QObject
     MaskState m_maskState;
     QSize m_maskReferenceSize;
     std::shared_ptr<const Masking::Snapshot> m_maskSnapshot;
+    std::shared_ptr<const MaskPlane> m_previewOpacity;
+    double m_effectiveExposure = 0.;
     DepthRange m_depthRange;
     EnvironmentProjection::State m_requestedProjection, m_committedProjection;
     EnvironmentProjection::ColorMapper m_colorMapper;

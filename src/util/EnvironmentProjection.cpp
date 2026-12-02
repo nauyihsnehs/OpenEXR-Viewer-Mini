@@ -36,21 +36,25 @@ struct DirectionMapper {
         cp(std::cos(parameters.pitch * pi / 180.)), sp(std::sin(parameters.pitch * pi / 180.)),
         cy(std::cos(std::remainder(parameters.yaw, 360.) * pi / 180.)),
         sy(std::sin(std::remainder(parameters.yaw, 360.) * pi / 180.)) {}
-    Imath::V3f rotateYaw(double x, double y, double z) const {
-        return Imath::V3f(float(x * cy + z * sy), float(y), float(z * cy - x * sy));
+    Imath::V3f sourceDirection(double x, double y, double z) const {
+        const double sourceX = x * cy + z * sy;
+        // Inverse lookup: reflect after view rotation to mirror the original
+        // environment, rather than the already projected screen image.
+        return Imath::V3f(float(state.flipHorizontal ? -sourceX : sourceX),
+                         float(y), float(z * cy - x * sy));
     }
     bool operator()(int x, int y, Imath::V3f& dir) const {
         using namespace EnvironmentProjection;
         if (state.type == LatLong) {
             dir = Imf::LatLongMap::direction(targetWindow, Imath::V2f(float(x), float(y)));
-            dir = rotateYaw(dir.x, dir.y, dir.z);
+            dir = sourceDirection(dir.x, dir.y, dir.z);
             return true;
         }
         if (state.type == Cube) {
             const int n = size.width();
             const auto face = Imf::CubeMapFace(y / n);
             dir = Imf::CubeMap::direction(face, targetWindow, inFace(face, n, x, y % n));
-            dir = rotateYaw(dir.x, dir.y, dir.z);
+            dir = sourceDirection(dir.x, dir.y, dir.z);
             return true;
         }
         // Screen right is -X when looking toward +Z with +Y up (OpenEXR convention).
@@ -68,7 +72,7 @@ struct DirectionMapper {
         }
         const double py = dy * cp + dz * sp;
         const double pz = dz * cp - dy * sp;
-        dir = rotateYaw(dx, py, pz);
+        dir = sourceDirection(dx, py, pz);
         return true;
     }
 };
@@ -185,7 +189,8 @@ bool EnvironmentProjection::needsProjection(const FramebufferData& source, State
 {
     state = resolve(state, source);
     return describe(source).available()
-      && (state.type != source.envmap || std::remainder(state.yaw, 360.) != 0.);
+      && (state.type != source.envmap || std::remainder(state.yaw, 360.) != 0.
+          || state.flipHorizontal);
 }
 
 QSize EnvironmentProjection::defaultSize(const FramebufferData& source, Type type)
